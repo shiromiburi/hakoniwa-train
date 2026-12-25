@@ -153,11 +153,38 @@
   @media (max-width:640px){ #title h1{font-size:16px;} #title p{font-size:9px;}
     #topBtns{flex-direction:column;align-items:flex-end;}
     #help{font-size:11px;} #help .hint{white-space:normal;} .hud{width:min(348px,calc(100vw - 28px));} }
+
+  /* スマホ操作（2026-12-25）: 主要操作を44px以上のタッチ領域にし、
+     画面端へ寄せる。中央は照準以外空ける。 */
+  #emoteBtns{position:fixed;right:14px;bottom:132px;z-index:6;display:none;
+    grid-template-columns:repeat(2,64px);gap:6px;}
+  #emoteBtns .uibtn{min-height:44px;padding:8px 4px;font-size:12px;}
+  body.not-started #emoteBtns{display:none !important;}
+  @media (pointer:coarse){
+    body.started.walk-mode #emoteBtns{display:grid;}
+    #topBtns{top:8px;right:8px;max-width:58vw;flex-wrap:wrap;justify-content:flex-end;}
+    #topBtns .uibtn{min-height:44px;padding:8px 10px;font-size:12px;}
+    #boardBtn{min-height:52px;bottom:238px;}
+    #infoBtn{min-height:48px;bottom:298px;}
+    #jumpBtn{right:14px;bottom:76px;min-width:92px;min-height:50px;}
+    .hud{width:min(360px,calc(100vw - 140px));}
+    .hud .btns .uibtn{min-height:46px;padding:9px 7px;font-size:12.5px;}
+    #infoClose{width:44px;height:44px;}
+    #infoNav .uibtn{min-height:48px;}
+    #title{max-width:38vw;}
+    #title h1{white-space:normal;line-height:1.25;}
+    #title p{white-space:normal;}
+  }
+  @media (max-width:640px){
+    #topBtns{flex-direction:row;align-items:flex-start;}
+    .hud{width:min(360px,calc(100vw - 140px));}
+    #help{max-width:calc(100vw - 28px);bottom:132px !important;}
+  }
 </style>
 </head>
 <body class="not-started walk-mode">
 <div id="stage"></div>
-<div id="title"><h1>箱庭鉄道シミュレータ</h1><p>HAKONIWA RAILWAY SIMULATOR　BUILD 2026-12-25.25</p></div>
+<div id="title"><h1>箱庭鉄道シミュレータ</h1><p>HAKONIWA RAILWAY SIMULATOR　BUILD 2026-12-25.31</p></div>
 <div id="help" aria-hidden="true">
   <div id="helpWalk">
     <span class="hint"><b>W A S D / 矢印キー</b> 歩く　<b>Shift</b> ダッシュ　<b>Space</b> ジャンプ　<b>ドラッグ</b> カメラ　<b>ホイール</b> ズーム</span><br>
@@ -240,6 +267,8 @@
   </div>
   <div class="keys">W/S スロットル　Space/Shift 上下　クリック 機銃　F ミサイル</div>
   <div class="btns">
+    <button id="thrUpBtn" class="uibtn touchonly" type="button">スロットル＋</button>
+    <button id="thrDownBtn" class="uibtn touchonly" type="button">スロットル−</button>
     <button id="flyUpBtn" class="uibtn touchonly" type="button">上昇</button>
     <button id="flyDownBtn" class="uibtn touchonly" type="button">下降</button>
     <button id="gunBtn" class="uibtn touchonly" type="button">機銃</button>
@@ -250,13 +279,19 @@
 </div>
 <div id="stick"><div id="stickKnob"></div></div>
 <button id="jumpBtn" class="uibtn" type="button">ジャンプ</button>
+<div id="emoteBtns" aria-label="エモート">
+  <button class="uibtn emoteBtn" type="button" data-emote="0">手を振る</button>
+  <button class="uibtn emoteBtn" type="button" data-emote="1">お辞儀</button>
+  <button class="uibtn emoteBtn" type="button" data-emote="2">喜ぶ</button>
+  <button class="uibtn emoteBtn" type="button" data-emote="3">座る</button>
+</div>
 <div id="titlePage">
   <div class="tp-sub">HAKONIWA RAILWAY SIMULATOR</div>
   <h1>箱庭鉄道シミュレータ</h1>
   <div class="tp-lead">機関庫で編成を眺めて、本線を運転しよう</div>
   <button id="startBtn" type="button" disabled>読み込み中…</button>
   <div class="tp-keys">クリック / Enter / Space でスタート</div>
-  <div class="tp-build">BUILD 2026-12-25.25</div>
+  <div class="tp-build">BUILD 2026-12-25.31</div>
 </div>
 <div id="loading">
   <div class="big">箱庭鉄道シミュレータ</div>
@@ -1445,7 +1480,7 @@ function placeScenery(cache){
       // 屋上設備とパラペットで単なる箱に見えないようにする
       var cap = box(w * 0.42, 1.6, d * 0.42, roof, w * 0.12, h + 0.8, 0, grp);
       cap.castShadow = !!castShadow;
-      var thp = 90 + Math.round(h * 1.2);   // 高層ビル: ミサイル2〜3発／46cm砲弾2発で崩落
+      var thp = 90 + Math.round(h * 1.2);   // 高層ビル: ミサイル2〜3発／46cm砲弾は直撃一撃で崩落
       hitBoxes.push({ name: 'city_tower', box: new THREE.Box3(
         new THREE.Vector3(x - w / 2, 0, z - d / 2),
         new THREE.Vector3(x + w / 2, h, z + d / 2)),
@@ -2011,22 +2046,92 @@ function loadUserVrm(file){
   });
 })();
 
-fetch('models/lavender_buri_v4.vrm')
-  .then(function(res){
-    if (!res.ok) throw new Error('HTTP ' + res.status);
-    return res.arrayBuffer();
-  })
-  .then(function(buf){ return buildCharFromBuffer(buf, true); })
-  .then(function(built){
-    defaultChar = built;
-    installChar(built);
-    progress('案内モデル登場');
-  })
-  .catch(function(e){
-    showError('VRMの取得に失敗: ' + (e && e.message ? e.message : e) +
-      '（file:// では開けません。ローカルサーバー経由で開いてください）');
-    progress('VRM 失敗');
+/* デフォルトVRMの取得。約17MBの単一ファイルはGitHubのWebアップロードで
+   上がらなかったため、4分割（各約4.4MB、lavender_buri_v4.glb.part1〜4）
+   して取得後に結合する（Space版と同じ方式、中身は同一バイト列）。
+   取得順: .glb分割 → .glb単一 → 旧配置 .vrm分割 → 旧配置 .vrm単一。
+   どれも取得できなければ簡易代替モデルで続行し、ゲームは止めない。 */
+function buildFallbackChar(){
+  var wrapper = new THREE.Group();
+  var matBody = new THREE.MeshStandardMaterial({ color: 0x8f7fd8, roughness: 0.8 });
+  var matHead = new THREE.MeshStandardMaterial({ color: 0xf2d8c8, roughness: 0.8 });
+  var body = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.23, 0.95, 16), matBody);
+  body.position.y = 0.72; body.castShadow = true;
+  var head = new THREE.Mesh(new THREE.SphereGeometry(0.16, 20, 16), matHead);
+  head.position.y = 1.42; head.castShadow = true;
+  var skirt = new THREE.Mesh(new THREE.CylinderGeometry(0.20, 0.34, 0.34, 16), matBody);
+  skirt.position.y = 0.32; skirt.castShadow = true;
+  wrapper.add(body); wrapper.add(head); wrapper.add(skirt);
+  return { wrapper: wrapper, bones: {} };
+}
+function fetchVrmParts(base){
+  var parts = [1, 2, 3, 4].map(function(i){
+    return fetch(base + '.part' + i)
+      .then(function(res){
+        if (!res.ok) throw new Error(base + '.part' + i + ': HTTP ' + res.status);
+        return res.arrayBuffer();
+      });
   });
+  return Promise.all(parts)
+    .then(function(bufs){
+      var total = bufs.reduce(function(a, b){ return a + b.byteLength; }, 0);
+      var out = new Uint8Array(total), off = 0;
+      bufs.forEach(function(b){ out.set(new Uint8Array(b), off); off += b.byteLength; });
+      return out.buffer;
+    });
+}
+function fetchVrmSingle(url){
+  return fetch(url)
+    .then(function(res){
+      if (!res.ok) throw new Error(url + ': HTTP ' + res.status);
+      return res.arrayBuffer();
+    });
+}
+(function loadDefaultChar(){
+  var sources = [
+    function(){ return fetchVrmParts('models/lavender_buri_v4.glb'); },
+    function(){ return fetchVrmSingle('models/lavender_buri_v4.glb'); },
+    function(){ return fetchVrmParts('models/lavender_buri_v4.vrm'); },
+    function(){ return fetchVrmSingle('models/lavender_buri_v4.vrm'); }
+  ];
+  var errors = [];
+  function attempt(i, retried){
+    if (i >= sources.length){
+      var detail = errors.join(' / ');
+      var hint;
+      if (window.location.protocol === 'file:'){
+        hint = 'file:// ではモデルを取得できません。start.sh / start.bat で' +
+          'ローカルサーバー経由で開いてください';
+      } else {
+        hint = 'models/lavender_buri_v4.glb.part1〜4 がサーバーに' +
+          '上がっているか確認してください（GitHub Pages の場合は models/ ' +
+          '以下を漏れなくコミットし、Git LFS は使わないでください）';
+      }
+      defaultChar = buildFallbackChar();
+      installChar(defaultChar);
+      showError('デフォルトVRMの取得に失敗しました（' + detail + '）。' + hint +
+        '。代替モデルで続行します');
+      progress('案内モデル（代替）登場');
+      return;
+    }
+    sources[i]()
+      .then(function(buf){ return buildCharFromBuffer(buf, true); })
+      .then(function(built){
+        defaultChar = built;
+        installChar(built);
+        progress('案内モデル登場');
+      })
+      .catch(function(e){
+        if (i === 0 && !retried){
+          setTimeout(function(){ attempt(0, true); }, 1500);
+          return;
+        }
+        errors.push(e && e.message ? e.message : String(e));
+        attempt(i + 1, false);
+      });
+  }
+  attempt(0, false);
+})();
 
 var _e = new THREE.Euler(), _q = new THREE.Quaternion(),
     _q2 = new THREE.Quaternion(), _q3 = new THREE.Quaternion(),
@@ -2254,6 +2359,11 @@ document.getElementById('startBtn').addEventListener('click', startGame);
 document.getElementById('jumpBtn').addEventListener('pointerdown', function(e){
   e.preventDefault(); startJump();
 });
+Array.prototype.forEach.call(document.querySelectorAll('.emoteBtn'), function(btn){
+  btn.addEventListener('pointerdown', function(e){
+    e.preventDefault(); startEmote(parseInt(btn.getAttribute('data-emote'), 10));
+  });
+});
 var activeFormation = null;   // 運転中の編成
 var nearFormation = null;     // 乗り込み可能な近くの編成
 var velocity = 0;             // m/s（コース進行方向が正）
@@ -2454,7 +2564,7 @@ function exitDrive(){
 var nearF35 = false;
 var flyHud = document.getElementById('flyHud');
 var crosshair = document.getElementById('crosshair');
-var gunHeld = false, touchUp = false, touchDown = false;
+var gunHeld = false, touchUp = false, touchDown = false, touchThrUp = false, touchThrDown = false;
 var fly = {
   pos: new THREE.Vector3(F35_POS.x, 0, F35_POS.z),
   vel: new THREE.Vector3(),
@@ -2498,7 +2608,7 @@ function startFly(){
 function exitFly(){
   if (mode !== 'fly') return;
   mode = 'walk';
-  gunHeld = false; touchUp = false; touchDown = false;
+  gunHeld = false; touchUp = false; touchDown = false; touchThrUp = false; touchThrDown = false;
   // 機体は特別展示広場へ戻して駐機（降りた後に歩行へ正しく戻る）
   fly.pos.set(F35_POS.x, 0, F35_POS.z);
   fly.yaw = 0; fly.pitch = 0; fly.roll = 0;
@@ -2600,7 +2710,7 @@ function spawnSmoke(pos, life, size){
   s.vel.set((Math.random() - 0.5) * 1.6, 2.2 + Math.random() * 2.2,
             (Math.random() - 0.5) * 1.6);
 }
-function spawnExplosion(pos, scale){
+function spawnExplosion(pos, scale, blastRadius){
   // 被弾を派手に: 閃光＋火球＋衝撃波＋破片＋煙＋一瞬の照明。
   // 機銃(scale<1)は連射性能のため控えめ、ミサイル/46cm砲は大きく。
   var big = scale >= 1;
@@ -2632,7 +2742,7 @@ function spawnExplosion(pos, scale){
     }, 24);
     if (sw){
       sw.active = true; sw.life = 0.55; sw.maxLife = 0.55;
-      sw.size = 15 * scale;
+      sw.size = blastRadius || 15 * scale;   // 衝撃波リング＝爆風半径
       sw.mesh.visible = true;
       sw.mesh.position.copy(pos);
       sw.mesh.rotation.set(Math.PI / 2, 0, 0);
@@ -2749,11 +2859,15 @@ function segmentHit(p0, p1, excludeFormation){
 }
 /* 建物の耐久・破壊・復活（2026-12-25 ユーザー要望）。
    耐久: 家・コンビニ30／駅舎・アパート・学校90／跨線橋60／
-   高層ビル90+高さ×1.2（実配置で約118〜163）。ダメージ:
-   46cm砲弾100／ミサイル60／機銃4。高層ビルはミサイル2〜3発、
-   46cm砲弾2発で崩落する（旧耐久は硬すぎたため2026-12-25に引下げ）。
+   高層ビル90+高さ×1.2（実配置で約118〜163）。直撃ダメージ:
+   46cm砲弾250（高層ビル含め直撃一撃で崩落）／ミサイル60／機銃4。
+   爆風ダメージ（着弾点から半径内、距離の二乗で減衰）:
+   46cm砲弾は半径35m・最大180、ミサイルは半径15m・最大40。
+   爆風が対向列車に15超届くと止まって煙を出す（既存仕様）。
    被弾で煙と傾き、耐久0で崩落して消える。90秒後に復活し、
    Rリスポーンでも全建物が復活する。ホーム・線路等の基盤は壊れない。 */
+var SHELL_DAMAGE = 250, SHELL_BLAST = { radius: 35, damage: 180 };
+var MISSILE_DAMAGE = 60, MISSILE_BLAST = { radius: 15, damage: 40 };
 function damageBuilding(hb, dmg, point){
   if (!hb || !hb.destructible || hb.dead || dmg <= 0) return;
   hb.hp -= dmg;
@@ -2789,8 +2903,36 @@ function updateBuildings(dt){
     if (hb.dead && hb.respawnAt && elapsed >= hb.respawnAt) restoreBuilding(hb);
   });
 }
-function explodeAt(hit, scale, damage){
-  spawnExplosion(hit.point, scale);
+function blastDamageAt(dist, blast){
+  if (!blast || dist >= blast.radius) return 0;
+  var k = 1 - dist / blast.radius;
+  return blast.damage * k * k;   // 距離の二乗で減衰
+}
+function applyBlast(point, blast, excludeHb, excludeTrain){
+  if (!blast) return;
+  hitBoxes.forEach(function(hb){
+    if (!hb.destructible || hb.dead || hb === excludeHb) return;
+    var closest = point.clone().clamp(hb.box.min, hb.box.max);
+    var dmg = blastDamageAt(point.distanceTo(closest), blast);
+    if (dmg >= 1) damageBuilding(hb, dmg, closest);
+  });
+  opposingTrains.forEach(function(tr){
+    if (tr === excludeTrain) return;
+    var best = null, bestDist = 1e9;
+    tr.cars.forEach(function(c){
+      var center = c.holder.position.clone(); center.y += 1.9;
+      var d = point.distanceTo(center);
+      if (d < bestDist){ bestDist = d; best = c; }
+    });
+    if (best && blastDamageAt(bestDist, blast) > 15){
+      if (tr.disabledTimer <= 0) tr.speed *= 0.15;
+      tr.disabledTimer = Math.max(tr.disabledTimer, 10);
+      smokeEmitters.push({ train: tr, car: best, until: elapsed + 10, next: 0 });
+    }
+  });
+}
+function explodeAt(hit, scale, damage, blast){
+  spawnExplosion(hit.point, scale, blast ? blast.radius : null);
   if (hit.kind === 'building') damageBuilding(hit.hb, damage || 0, hit.point);
   if (hit.kind === 'opposing'){
     // 当たった対向列車は止まって煙を出す（しばらくすると復旧して再出発）
@@ -2800,6 +2942,14 @@ function explodeAt(hit, scale, damage){
   } else if (hit.kind === 'formation'){
     smokeEmitters.push({ pos: hit.point.clone(), until: elapsed + 8, next: 0 });
   }
+  applyBlast(hit.point, blast,
+    hit.kind === 'building' ? hit.hb : null,
+    hit.kind === 'opposing' ? hit.train : null);
+}
+function explodeAtPoint(point, scale, blast){
+  // 空中爆発（照準地点・寿命切れ）でも爆風は効く
+  spawnExplosion(point, scale, blast ? blast.radius : null);
+  applyBlast(point, blast, null, null);
 }
 
 /* ---- 発射 ---- */
@@ -2935,7 +3085,7 @@ function updateShells(dt){
     var to = from.clone().addScaledVector(shell.vel, dt);
     var hit = segmentHit(from, to, activeFormation);
     if (hit){
-      explodeAt(hit, 2.6, 100);   // 46cm砲弾の着弾は大きめ
+      explodeAt(hit, 2.6, SHELL_DAMAGE, SHELL_BLAST);   // 46cm砲弾: 直撃一撃＋爆風
       shell.active = false; shell.mesh.visible = false;
       return;
     }
@@ -2948,7 +3098,7 @@ function updateShells(dt){
       spawnSmoke(to.clone(), 0.9, 0.5);
     }
     if (shell.life <= 0){
-      spawnExplosion(to, 1.6);
+      explodeAtPoint(to, 2.2, SHELL_BLAST);
       shell.active = false; shell.mesh.visible = false;
     }
   });
@@ -2982,8 +3132,8 @@ function updateWeapons(dt){
         // 照準地点が空中等で線分命中しない場合もそこで爆発。
         // 建物・列車等は通常この直前の線分判定で命中する。
         var endHit = segmentHit(pos.clone(), targetPos.clone());
-        if (endHit) explodeAt(endHit, 1.9, 60);
-        else spawnExplosion(targetPos, 1.9);
+        if (endHit) explodeAt(endHit, 1.9, MISSILE_DAMAGE, MISSILE_BLAST);
+        else explodeAtPoint(targetPos, 1.9, MISSILE_BLAST);
         missile.active = false; missile.mesh.visible = false;
         return;
       }
@@ -3003,7 +3153,7 @@ function updateWeapons(dt){
     var to = from.clone().addScaledVector(missile.vel, dt);
     var hit = segmentHit(from, to);
     if (hit){
-      explodeAt(hit, 1.9, 60);
+      explodeAt(hit, 1.9, MISSILE_DAMAGE, MISSILE_BLAST);
       missile.active = false; missile.mesh.visible = false;
       return;
     }
@@ -3017,7 +3167,7 @@ function updateWeapons(dt){
         1.15, 0.55);
     }
     if (missile.life <= 0){
-      spawnExplosion(pos, 1.5);
+      explodeAtPoint(pos.clone(), 1.5, MISSILE_BLAST);
       missile.active = false; missile.mesh.visible = false;
     }
   });
@@ -3074,8 +3224,8 @@ function updateWeapons(dt){
 /* ---- 飛行物理 ---- */
 function updateFly(dt){
   fly.gunCd -= dt; fly.missileCd -= dt;
-  if (keys.KeyW) fly.throttle = clampNum(fly.throttle + 0.55 * dt, 0, 1);
-  if (keys.KeyS) fly.throttle = clampNum(fly.throttle - 0.75 * dt, 0, 1);
+  if (keys.KeyW || touchThrUp) fly.throttle = clampNum(fly.throttle + 0.55 * dt, 0, 1);
+  if (keys.KeyS || touchThrDown) fly.throttle = clampNum(fly.throttle - 0.75 * dt, 0, 1);
   // バンク（A/D・矢印・スティック）→ 旋回
   var bankInput = 0;
   if (keys.KeyA || keys.ArrowLeft) bankInput -= 1;
@@ -3330,6 +3480,8 @@ document.getElementById('missileBtn').addEventListener('click', fireMissile);
   hold('gunBtn', function(v){ gunHeld = v; });
   hold('flyUpBtn', function(v){ touchUp = v; });
   hold('flyDownBtn', function(v){ touchDown = v; });
+  hold('thrUpBtn', function(v){ touchThrUp = v; });
+  hold('thrDownBtn', function(v){ touchThrDown = v; });
 })();
 document.getElementById('respawnBtn').addEventListener('click', respawn);
 document.getElementById('warpCenterBtn').addEventListener('click', function(){ warpTo('center'); });
@@ -3401,10 +3553,22 @@ window.addEventListener('keyup', function(e){ keys[e.code] = false; });
 
 var camYaw = Math.PI * 0.78, camPitch = 0.32, camDist = 7;
 var dragging = false, lastPX = 0, lastPY = 0;
+var camPointers = {}, pinchDist = 0;
+function zoomCamera(factor){
+  if (mode === 'fly') fly.camDist = Math.max(18, Math.min(260, fly.camDist * factor));
+  else if (mode === 'drive') chaseDist = Math.max(14, Math.min(220, chaseDist * factor));
+  else camDist = Math.max(2.2, Math.min(90, camDist * factor));
+}
 renderer.domElement.addEventListener('pointerdown', function(e){
-  dragging = true; lastPX = e.clientX; lastPY = e.clientY;
+  camPointers[e.pointerId] = { x:e.clientX, y:e.clientY };
+  dragging = Object.keys(camPointers).length === 1;
+  lastPX = e.clientX; lastPY = e.clientY;
   renderer.domElement.setPointerCapture(e.pointerId);
-  if (mode === 'fly'){
+  if (Object.keys(camPointers).length === 2){
+    var pts = Object.keys(camPointers).map(function(k){ return camPointers[k]; });
+    pinchDist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+    gunHeld = false;
+  } else if (mode === 'fly' && e.pointerType === 'mouse'){
     if (e.button === 0) gunHeld = true;          // 左クリック長押しで機銃
     else if (e.button === 2) fireMissile();      // 右クリックでミサイル
   }
@@ -3413,6 +3577,17 @@ renderer.domElement.addEventListener('contextmenu', function(e){
   if (mode === 'fly') e.preventDefault();
 });
 renderer.domElement.addEventListener('pointermove', function(e){
+  if (camPointers[e.pointerId]){
+    camPointers[e.pointerId] = { x:e.clientX, y:e.clientY };
+    var ids = Object.keys(camPointers);
+    if (ids.length === 2){
+      var a = camPointers[ids[0]], b = camPointers[ids[1]];
+      var d = Math.hypot(a.x - b.x, a.y - b.y);
+      if (pinchDist > 0 && d > 0) zoomCamera(pinchDist / d);
+      pinchDist = d;
+      return;
+    }
+  }
   if (!dragging) return;
   if (mode === 'fly'){
     // ドラッグで操縦（左右=旋回、上下=機首上下）。撃ちながら狙える
@@ -3429,17 +3604,14 @@ renderer.domElement.addEventListener('pointermove', function(e){
   lastPX = e.clientX; lastPY = e.clientY;
 });
 ['pointerup','pointercancel'].forEach(function(ev){
-  renderer.domElement.addEventListener(ev, function(){ dragging = false; gunHeld = false; });
+  renderer.domElement.addEventListener(ev, function(e){
+    delete camPointers[e.pointerId];
+    dragging = false; gunHeld = false; pinchDist = 0;
+  });
 });
 renderer.domElement.addEventListener('wheel', function(e){
   e.preventDefault();
-  if (mode === 'fly'){
-    fly.camDist = Math.max(18, Math.min(260, fly.camDist * (e.deltaY > 0 ? 1.1 : 0.9)));
-  } else if (mode === 'drive'){
-    chaseDist = Math.max(14, Math.min(220, chaseDist * (e.deltaY > 0 ? 1.1 : 0.9)));
-  } else {
-    camDist = Math.max(2.2, Math.min(90, camDist * (e.deltaY > 0 ? 1.1 : 0.9)));
-  }
+  zoomCamera(e.deltaY > 0 ? 1.1 : 0.9);
 }, { passive:false });
 
 /* タッチ用バーチャルスティック */
