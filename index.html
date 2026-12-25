@@ -1,332 +1,3903 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="ja">
-  <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <meta name="color-scheme" content="light dark" />
-    <link rel="icon" href="data:," />
-    <title>VRMビューワー</title>
-    <style>
-      button, [role="button"], select, summary, input:not([type="checkbox"], [type="radio"]) { min-height: 2rem; }
-    </style>
-    <link rel="stylesheet" href="css/viewer.css?v=2026-11-20.05" />
-  </head>
-
-<body>
-<div id="stage" aria-label="3Dビュー"></div>
-
-<div id="top-left">
-  <div id="statusbar">
-    <div class="chip">
-      <h1>VRMビューワー<span class="sub" id="vrmver">VRM 1.0 / 0.x</span></h1>
-      <div id="loadmsg">モデルを読み込んでいます…</div>
-      <div id="buildstamp">JSビルド 2026-12-15.34</div>
-    </div>
-    <div class="chip" id="stats" hidden></div>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>箱庭鉄道シミュレータ</title>
+<style>
+  html,body{margin:0;padding:0;height:100%;overflow:hidden;background:#dfe7ee;
+    font-family:"Hiragino Kaku Gothic ProN","Yu Gothic",Meiryo,sans-serif;}
+  #stage{position:fixed;inset:0;}
+  #stage canvas{display:block;touch-action:none;}
+  /* UI配置（2026-12-25 ユーザー要望「UIメニュー整えようか」
+     「特にプレイ中の中央にメニュー出てくるの邪魔だね」）:
+     中央の視界は空け、パネルは画面端へ。タイトル左上・ボタン右上・
+     操作説明は歩行中だけ左下・運転/飛行HUDは右下にコンパクトに寄せる。
+     中央に出るのは飛行中の照準クロスヘアのみ。 */
+  #title{position:fixed;top:12px;left:14px;color:#17324a;pointer-events:none;z-index:6;
+    text-shadow:0 1px 0 rgba(255,255,255,.7);}
+  #title h1{margin:0;font-size:19px;letter-spacing:.1em;font-weight:700;white-space:nowrap;}
+  #title p{margin:2px 0 0;font-size:10px;letter-spacing:.16em;color:#4a657c;white-space:nowrap;}
+  #help{position:fixed;left:14px;bottom:12px;display:none;color:#33506a;font-size:12px;line-height:1.65;
+    background:rgba(255,255,255,.72);border:1px solid rgba(23,50,74,.18);border-radius:8px;
+    padding:7px 11px;pointer-events:none;z-index:6;max-width:min(430px,calc(100vw - 28px));
+    box-sizing:border-box;}
+  #help b{color:#17324a;}
+  #help .hint{white-space:nowrap;}
+  #loading{position:fixed;inset:0;background:#e8eff5;display:flex;flex-direction:column;
+    align-items:center;justify-content:center;color:#17324a;z-index:10;transition:opacity .5s;}
+  #loading.hide{opacity:0;pointer-events:none;}
+  #loading .big{font-size:20px;letter-spacing:.15em;margin-bottom:10px;}
+  #loadmsg{font-size:13px;color:#4a657c;min-height:1.4em;}
+  #barwrap{width:min(420px,80vw);height:6px;background:#c3d2df;border-radius:3px;margin-top:14px;overflow:hidden;}
+  #bar{height:100%;width:0%;background:#2e6ea6;transition:width .2s;}
+  #errbox{position:fixed;top:54px;right:14px;max-width:60vw;color:#8c1d18;font-size:13px;
+    background:rgba(255,240,238,.92);border:1px solid #d8a49e;border-radius:8px;padding:8px 12px;display:none;z-index:11;}
+  #stick{position:fixed;left:22px;bottom:96px;width:104px;height:104px;border-radius:50%;
+    background:rgba(255,255,255,.35);border:1px solid rgba(23,50,74,.35);display:none;z-index:5;touch-action:none;}
+  #stickKnob{position:absolute;left:50%;top:50%;width:44px;height:44px;border-radius:50%;
+    background:rgba(46,110,166,.75);transform:translate(-50%,-50%);}
+  .uibtn{font-family:inherit;cursor:pointer;border:1px solid rgba(23,50,74,.35);
+    background:rgba(255,255,255,.88);color:#17324a;border-radius:8px;
+    padding:8px 14px;font-size:13px;font-weight:700;}
+  .uibtn:hover{background:#fff;}
+  .uibtn:active{background:#dcebf7;}
+  #topBtns{position:fixed;top:12px;right:14px;z-index:6;display:flex;gap:6px;}
+  #topBtns .uibtn{padding:7px 11px;font-size:12px;white-space:nowrap;}
+  #dropOverlay{position:fixed;inset:0;z-index:12;display:none;align-items:center;
+    justify-content:center;background:rgba(23,50,74,.45);color:#fff;font-size:22px;
+    letter-spacing:.1em;pointer-events:none;}
+  #dropOverlay.show{display:flex;}
+  #boardBtn{position:fixed;right:14px;bottom:14px;z-index:6;
+    display:none;font-size:15px;padding:11px 18px;background:#2e6ea6;color:#fff;
+    border-color:#1d4a70;box-shadow:0 4px 16px rgba(23,50,74,.35);white-space:nowrap;}
+  #boardBtn:hover{background:#3880bd;}
+  #infoBtn{position:fixed;right:14px;bottom:66px;z-index:6;display:none;
+    font-size:14px;padding:10px 16px;white-space:nowrap;
+    box-shadow:0 4px 16px rgba(23,50,74,.28);}
+  /* 車両説明ウィンドウ（2026-12-25 ユーザー要望「説明板の情報がないので
+     ちゃんと作って欲しい（別ウィンドウでいいので、説明読めるように）」）。
+     開いたときだけ右側にパネルとして出し、閉じれば通常プレイに戻る */
+  #infoModal{position:fixed;inset:0;z-index:13;display:none;
+    background:rgba(16,34,50,.42);}
+  #infoModal.open{display:block;}
+  #infoPanel{position:absolute;top:0;right:0;height:100%;width:min(400px,92vw);
+    background:#f7fafc;color:#17324a;box-shadow:-8px 0 28px rgba(0,0,0,.32);
+    padding:20px 22px 18px;box-sizing:border-box;overflow-y:auto;}
+  #infoPanel .info-kicker{font-size:11px;letter-spacing:.28em;color:#2e6ea6;font-weight:700;}
+  #infoPanel h2{margin:6px 34px 2px 0;font-size:24px;line-height:1.3;}
+  #infoPanel .info-sub{font-size:13px;color:#4a657c;margin-bottom:14px;}
+  #infoClose{position:absolute;top:14px;right:14px;width:34px;height:34px;
+    border-radius:50%;padding:0;font-size:16px;line-height:1;}
+  #infoSpecs{display:grid;grid-template-columns:86px 1fr;gap:0;margin:0 0 14px;
+    border-top:1px solid #cfdde8;font-size:13px;}
+  #infoSpecs dt{padding:7px 8px 7px 0;color:#4a657c;font-weight:700;
+    border-bottom:1px solid #cfdde8;}
+  #infoSpecs dd{margin:0;padding:7px 0;border-bottom:1px solid #cfdde8;line-height:1.5;}
+  #infoBody{font-size:14px;line-height:1.85;}
+  #infoBody p{margin:0 0 12px;}
+  #infoNav{display:flex;gap:6px;margin-top:16px;}
+  #infoNav .uibtn{flex:1;padding:9px 6px;font-size:12.5px;white-space:nowrap;}
+  #infoCount{text-align:center;font-size:11px;color:#4a657c;margin-top:8px;}
+  /* 運転/飛行HUD共通: 右下の隅に寄せたコンパクトな計器パネル。
+     1行目=状態（編成名/照準、折り返さず省略）、2行目=計器、
+     3行目=キー操作の小さいヒント、ボタンはその下に横並び。 */
+  .hud{position:fixed;right:14px;bottom:12px;z-index:6;display:none;
+    flex-direction:column;gap:5px;width:348px;max-width:calc(100vw - 28px);
+    background:rgba(16,34,50,.78);color:#fff;border-radius:10px;
+    padding:8px 12px 9px;box-shadow:0 4px 18px rgba(0,0,0,.32);box-sizing:border-box;}
+  .hud .status{display:flex;align-items:baseline;gap:8px;min-width:0;}
+  .hud .fname{font-size:13px;font-weight:700;letter-spacing:.04em;white-space:nowrap;
+    overflow:hidden;text-overflow:ellipsis;}
+  .hud .sub{font-size:11px;opacity:.85;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+  .hud .gauges{display:flex;align-items:flex-end;gap:14px;}
+  .hud .speed{font-size:32px;font-weight:700;line-height:1;white-space:nowrap;
+    font-variant-numeric:tabular-nums;}
+  .hud .speed small{font-size:12px;font-weight:400;opacity:.8;}
+  .hud .stat{font-size:11px;line-height:1.35;opacity:.92;white-space:nowrap;
+    font-variant-numeric:tabular-nums;}
+  .hud .stat b{display:block;font-size:17px;line-height:1.15;}
+  .hud .keys{font-size:10.5px;opacity:.72;white-space:nowrap;overflow:hidden;
+    text-overflow:ellipsis;}
+  .hud .btns{display:flex;gap:5px;flex-wrap:wrap;}
+  .hud .btns .uibtn{flex:1 1 auto;padding:6px 8px;font-size:12px;white-space:nowrap;}
+  #curveWarn{color:#ffb3ab;font-weight:700;display:none;white-space:nowrap;}
+  #flyLock{color:#ffd166;font-weight:700;font-size:13px;white-space:nowrap;
+    overflow:hidden;text-overflow:ellipsis;}
+  #flyLock.none{color:#fff;font-weight:400;opacity:.75;}
+  #crosshair{position:fixed;left:50%;top:50%;width:34px;height:34px;z-index:5;
+    transform:translate(-50%,-50%);pointer-events:none;display:none;opacity:.9;}
+  #crosshair:before,#crosshair:after{content:"";position:absolute;background:rgba(255,209,102,.95);
+    box-shadow:0 0 4px rgba(0,0,0,.55);}
+  #crosshair:before{left:50%;top:0;width:2px;height:100%;transform:translateX(-50%);}
+  #crosshair:after{left:0;top:50%;width:100%;height:2px;transform:translateY(-50%);}
+  /* PC（マウス）ではタッチ専用ボタンを出さず、HUDをさらに小さくする。
+     降車/降機・視点・ポイント等のクリックで使えるボタンは残す */
+  @media (pointer:fine){ .hud .touchonly{display:none;} }
+  @media (pointer:coarse){ #stick{display:block;bottom:14px;}
+    #help{left:14px;bottom:132px;font-size:11px;}
+    .hud{right:8px;bottom:8px;width:min(348px,calc(100vw - 148px));}
+    #boardBtn{right:14px;bottom:132px;}
+    #infoBtn{right:14px;bottom:184px;} }
+  /* タイトルページ（2026-12-25 ユーザー要望）。背景は機関庫内の3Dシーン
+     （カメラがゆっくり横へ流れる）。飛行機の情報はここにも書かない */
+  #titlePage{position:fixed;inset:0;z-index:9;display:flex;flex-direction:column;
+    align-items:center;justify-content:flex-end;padding:0 20px 9vh;box-sizing:border-box;
+    background:linear-gradient(to bottom,rgba(23,50,74,.38),rgba(23,50,74,0) 34%,
+      rgba(23,50,74,0) 52%,rgba(16,34,50,.62));
+    transition:opacity .6s;color:#fff;text-align:center;}
+  #titlePage.hide{opacity:0;pointer-events:none;}
+  #titlePage .tp-sub{font-size:12px;letter-spacing:.34em;opacity:.9;
+    text-shadow:0 1px 6px rgba(0,0,0,.6);}
+  #titlePage h1{margin:6px 0 4px;font-size:min(54px,9vw);letter-spacing:.12em;
+    font-weight:700;text-shadow:0 2px 14px rgba(0,0,0,.65);white-space:nowrap;}
+  #titlePage .tp-lead{font-size:14px;letter-spacing:.14em;opacity:.95;
+    text-shadow:0 1px 6px rgba(0,0,0,.6);margin-bottom:22px;}
+  #startBtn{font-family:inherit;cursor:pointer;border:1px solid rgba(255,255,255,.7);
+    background:rgba(46,110,166,.92);color:#fff;border-radius:999px;
+    padding:13px 52px;font-size:17px;font-weight:700;letter-spacing:.3em;
+    box-shadow:0 6px 22px rgba(0,0,0,.4);}
+  #startBtn:hover:not(:disabled){background:#3880bd;}
+  #startBtn:disabled{opacity:.55;cursor:default;}
+  #titlePage .tp-keys{margin-top:14px;font-size:11.5px;letter-spacing:.1em;opacity:.85;
+    text-shadow:0 1px 5px rgba(0,0,0,.6);}
+  #titlePage .tp-build{position:absolute;right:14px;bottom:10px;font-size:10px;
+    letter-spacing:.16em;opacity:.75;}
+  body.not-started #title,body.not-started #topBtns,body.not-started #boardBtn,
+  body.not-started #infoBtn,body.not-started #infoModal,
+  body.not-started #stick,body.not-started #jumpBtn{display:none !important;}
+  #jumpBtn{position:fixed;right:14px;bottom:76px;z-index:6;display:none;
+    font-size:14px;padding:12px 18px;border-radius:999px;}
+  @media (pointer:coarse){ body.started.walk-mode #jumpBtn{display:block;} }
+  body:not(.walk-mode) .warpBtn{display:none !important;}
+  @media (max-width:640px){ #title h1{font-size:16px;} #title p{font-size:9px;}
+    #topBtns{flex-direction:column;align-items:flex-end;}
+    #help{font-size:11px;} #help .hint{white-space:normal;} .hud{width:min(348px,calc(100vw - 28px));} }
+</style>
+</head>
+<body class="not-started walk-mode">
+<div id="stage"></div>
+<div id="title"><h1>箱庭鉄道シミュレータ</h1><p>HAKONIWA RAILWAY SIMULATOR　BUILD 2026-12-25.25</p></div>
+<div id="help" aria-hidden="true">
+  <div id="helpWalk">
+    <span class="hint"><b>W A S D / 矢印キー</b> 歩く　<b>Shift</b> ダッシュ　<b>Space</b> ジャンプ　<b>ドラッグ</b> カメラ　<b>ホイール</b> ズーム</span><br>
+    <span class="hint"><b>E</b> 編成に乗り込む　<b>I</b> 車両の説明を読む　<b>R</b> 初期位置に戻る</span><br>
+    <span class="hint"><b>1〜4</b> エモート（1 手を振る／2 お辞儀／3 喜ぶ／4 座る）</span><br>
+    <span class="hint"><b>ワープ</b>（歩行中のみ）　<b>5</b> 中央（初期配置）　<b>6</b> 駅のホーム（博物館）　<b>7</b> 都市の駅（新箱庭駅）</span><br>
+    <span class="hint"><b>VRM差し替え</b>: 右上ボタン、または .vrm をドラッグ＆ドロップ</span>
   </div>
-
-  <div id="cambar" role="group" aria-label="カメラ・ファイル">
-    <button class="act small" data-cam="full" type="button">全身</button>
-    <button class="act small" data-cam="face" type="button">顔アップ</button>
-    <button class="act small" data-cam="front" type="button">正面</button>
-    <button class="act small" data-cam="side" type="button">横</button>
-    <button class="act small" data-cam="back" type="button">背面</button>
-    <button class="act small on" id="gridbtn" type="button">1m方眼</button>
-    <button class="act small" id="fsbtn" type="button">全画面</button>
-    <label class="act small" for="file-open">VRMを開く</label>
+  <div id="helpDrive" style="display:none">
+    <span class="hint"><b>W / S</b> ノッチ増減　<b>T</b> ポイント切替（帰庫／周回継続）</span><br>
+    <span class="hint"><b>C</b> 視点切替　<b>ドラッグ</b> カメラ　<b>ホイール</b> 距離</span><br>
+    <span class="hint"><b>E</b> 降車　<b>R</b> 初期位置に戻る　<b>F</b> ミニグスタフ発砲（牽引編成のみ）</span>
+  </div>
+  <div id="helpFly" style="display:none">
+    <span class="hint"><b>W / S</b> スロットル　<b>A / D</b> バンク旋回　<b>↑ / ↓</b> 機首上下</span><br>
+    <span class="hint"><b>Space</b> 上昇　<b>Shift</b> 下降　<b>ドラッグ</b> 操縦　<b>ホイール</b> 距離</span><br>
+    <span class="hint"><b>左クリック長押し / J</b> 機銃　<b>F / 右クリック</b> ミサイル　<b>C</b> 視点　<b>E</b> 降機</span>
   </div>
 </div>
-<input id="file-open" type="file" accept=".vrm,.glb" hidden />
-
-<div id="stalebar" role="alert" hidden>
-  <span class="stale-msg">⚠ <b>古いコピーを表示しています</b>（実行中ビルド <b id="stale-running">?</b> ／ サーバー上の最新 <b id="stale-served">?</b>）。<b>Ctrl+Shift+R</b> で強制再読み込みしてください。</span>
-  <button type="button" id="stale-close" aria-label="閉じる">×</button>
+<div id="topBtns">
+  <button id="hintBtn" class="uibtn" type="button" aria-expanded="false" aria-controls="help">ヒント</button>
+  <button id="respawnBtn" class="uibtn" type="button">⟲ 初期位置 (R)</button>
+  <button id="warpCenterBtn" class="uibtn warpBtn" type="button">ワープ 中央 (5)</button>
+  <button id="warpStationBtn" class="uibtn warpBtn" type="button">ワープ 駅ホーム (6)</button>
+  <button id="warpCityBtn" class="uibtn warpBtn" type="button">ワープ 都市の駅 (7)</button>
+  <button id="vrmBtn" class="uibtn" type="button">VRMモデル差し替え</button>
 </div>
-
-<button id="debugFab" type="button" aria-label="操作パネルを開く（Hキーでも開閉）" title="操作パネル（Hキーでも開閉）">⚙ 操作</button>
-
-<aside id="panel" class="closed" aria-label="操作パネル">
-  <div class="panel-head">
-    <div class="panel-head-top">
-      <button id="paneltoggle" aria-expanded="false" type="button">✕ パネルを閉じる（H）</button>
+<input id="vrmFile" type="file" accept=".vrm" style="display:none">
+<div id="dropOverlay">.vrm ファイルをドロップしてモデル差し替え</div>
+<button id="boardBtn" class="uibtn" type="button"></button>
+<button id="infoBtn" class="uibtn" type="button">I　説明を読む</button>
+<div id="infoModal" role="dialog" aria-modal="true" aria-labelledby="infoTitle">
+  <div id="infoPanel">
+    <div class="info-kicker">車両説明</div>
+    <h2 id="infoTitle"></h2>
+    <div class="info-sub" id="infoSub"></div>
+    <button id="infoClose" class="uibtn" type="button" aria-label="説明を閉じる">✕</button>
+    <dl id="infoSpecs"></dl>
+    <div id="infoBody"></div>
+    <div id="infoNav">
+      <button id="infoPrev" class="uibtn" type="button">◀ 前の編成</button>
+      <button id="infoNext" class="uibtn" type="button">次の編成 ▶</button>
     </div>
-    <div class="tabs" role="tablist">
-      <button class="tab-btn on" data-tab="move1" role="tab" aria-selected="true" type="button">うごき1</button>
-      <button class="tab-btn" data-tab="move2" role="tab" aria-selected="false" type="button">うごき2</button>
-      <button class="tab-btn" data-tab="melee" role="tab" aria-selected="false" type="button">格闘</button>
-      <button class="tab-btn" data-tab="close" role="tab" aria-selected="false" type="button">近接武器</button>
-      <button class="tab-btn" data-tab="ranged" role="tab" aria-selected="false" type="button">遠距離武器</button>
-      <button class="tab-btn" data-tab="expr" role="tab" aria-selected="false" type="button">表情</button>
-      <button class="tab-btn" data-tab="look" role="tab" aria-selected="false" type="button">撮影</button>
-      <button class="tab-btn" data-tab="model" role="tab" aria-selected="false" type="button">モデル</button>
-    </div>
+    <div id="infoCount"></div>
   </div>
-
-  <!-- 「動き」「格闘」両タブ共通のモーション再生プレイヤー -->
-  <div id="motion-player-wrap">
-    <div id="motion-player">
-      <div class="mp-head">
-        <span id="mp-name">停止中（ポーズ待機）</span>
-        <span id="mp-time">0.00s / 0.00s</span>
-      </div>
-      <div class="mp-scrub-row">
-        <input type="range" id="mp-scrub" min="0" max="1" step="0.01" value="0" aria-label="モーション再生位置" disabled />
-      </div>
-      <div class="mp-ctrls">
-        <button class="act small" id="mp-play" type="button" disabled>⏸ 一時停止</button>
-        <button class="act small" id="mp-restart" type="button" disabled>⏮ 最初から</button>
-        <button class="act small" id="mp-stop" type="button" disabled>■ 止める</button>
-      </div>
-      <div class="mp-speeds" id="mp-speeds">
-        <span>速度:</span>
-        <button class="act small" data-speed="0.25" type="button">0.25×</button>
-        <button class="act small" data-speed="0.5" type="button">0.5×</button>
-        <button class="act small on" data-speed="1" type="button">1×</button>
-        <button class="act small" data-speed="1.5" type="button">1.5×</button>
-        <button class="act small" data-speed="2" type="button">2×</button>
-      </div>
-    </div>
+</div>
+<div id="driveHud" class="hud">
+  <div class="status">
+    <span class="fname" id="driveName"></span>
+    <span class="sub" id="lapInfo"></span>
+    <span id="curveWarn">⚠ 制限超過</span>
   </div>
-
-  <!-- ===== TAB: うごき1（基本・感情・勝利敗北・ポーズ・しっぽ） ===== -->
-  <div class="tab-pane on" id="tab-move1" role="tabpanel">
-    <section aria-labelledby="h-player">
-      <h2 id="h-player">モーション一覧</h2>
-      <div id="move1-groups"></div>
-      <p class="hint">ループ系以外は再生後に自動で待機ポーズへ戻ります。一時停止／シークで任意フレームを確認できます。</p>
-    </section>
-
-    <section aria-labelledby="h-pose">
-      <h2 id="h-pose">ポーズ・関節</h2>
-      <details class="grp">
-        <summary>基本・武器ポーズ＆関節スライダー</summary>
-        <div class="row" id="pose-row">
-          <button class="act on" data-pose="stand" type="button">通常</button>
-          <button class="act" data-pose="wave" type="button">手を振る</button>
-          <button class="act" data-pose="banzai" type="button">バンザイ</button>
-          <button class="act" data-pose="onehand" type="button">片手を上げる</button>
-        </div>
-        <div class="row">
-          <button class="act" id="bow-once" type="button">おじぎする</button>
-          <button class="act" id="jump-once" type="button">ジャンプ</button>
-        </div>
-        <p class="hint">鰤ソードのポーズ：</p>
-        <div class="row" id="sword-pose-row">
-          <button class="act" data-pose="katsugu" type="button">担ぐ</button>
-          <button class="act" data-pose="kamae" type="button">構え（刀中段）</button>
-          <button class="act" data-pose="nio" type="button">仁王立ち</button>
-        </div>
-        <div id="joint-sliders"></div>
-      </details>
-    </section>
-
-    <section aria-labelledby="h-tail">
-      <h2 id="h-tail">しっぽ（連動表現）</h2>
-      <div class="row" id="tail-row">
-        <button class="act on" data-tail="normal" type="button">ふつう</button>
-        <button class="act" data-tail="happy" type="button">うれしい</button>
-        <button class="act" data-tail="sleepy" type="button">ねむい</button>
-        <button class="act" data-tail="surprised" type="button">びっくり</button>
-      </div>
-      <p class="hint">しっぽボーンがあるモデルでは気分に合わせて振り方と表情が連動します。</p>
-    </section>
+  <div class="gauges">
+    <div class="speed" id="speedo">0 <small>km/h</small></div>
+    <div class="stat">ノッチ<b id="notchVal">N</b></div>
+    <div class="stat">制限<b><span id="limitVal">-</span> <small>km/h</small></b></div>
+    <div class="stat">最高<b><span id="maxVal">-</span> <small>km/h</small></b></div>
   </div>
-
-  <!-- ===== TAB: うごき2（ゲーム的な動き） ===== -->
-  <div class="tab-pane" id="tab-move2" role="tabpanel">
-    <section aria-labelledby="h-move2">
-      <h2 id="h-move2">ゲーム的な動き</h2>
-      <div id="move2-groups"></div>
-    </section>
+  <div class="keys" id="driveKeys">W/S ノッチ　T ポイント切替　C 視点　E 降車</div>
+  <div class="btns">
+    <button id="notchUpBtn" class="uibtn touchonly" type="button">加速 W</button>
+    <button id="notchDownBtn" class="uibtn touchonly" type="button">ブレーキ S</button>
+    <button id="fireBtn" class="uibtn" type="button" style="display:none">発砲 F</button>
+    <button id="pointBtn" class="uibtn" type="button">ポイント T</button>
+    <button id="camBtn" class="uibtn" type="button">視点 C</button>
+    <button id="exitBtn" class="uibtn" type="button">降車 E</button>
   </div>
-
-  <!-- ===== TAB 2: 格闘（徒手空拳・カンフー・東方不敗・サイヤ人） ===== -->
-  <div class="tab-pane" id="tab-melee" role="tabpanel">
-    <section aria-labelledby="h-melee-pose">
-      <h2 id="h-melee-pose">格闘ポーズ（構え）</h2>
-      <div class="row" id="melee-pose-row">
-        <button class="act small" data-pose="boxing_guard" type="button">ボクシング構え</button>
-        <button class="act small" data-pose="kungfu_ready" type="button">カンフー構え</button>
-        <button class="act small" data-pose="mabu" type="button">馬歩（四股立ち）</button>
-        <button class="act small" data-pose="saiyan_charge" type="button">サイヤ人気溜め</button>
-        <button class="act small" data-pose="toho_fuhai" type="button">東方不敗構え</button>
-        <button class="act small" data-pose="stand" type="button">構え解除</button>
-      </div>
-    </section>
-    <section aria-labelledby="h-melee">
-      <h2 id="h-melee">徒手空拳モーション（22種）</h2>
-      <div id="melee-groups"></div>
-    </section>
+</div>
+<div id="crosshair"></div>
+<div id="flyHud" class="hud">
+  <div class="status">
+    <span class="fname">F-35B</span>
+    <span id="flyLock" class="none">照準 ―</span>
   </div>
-
-  <!-- ===== TAB: 近接武器 ===== -->
-  <div class="tab-pane" id="tab-close" role="tabpanel">
-    <section aria-labelledby="h-close">
-      <h2 id="h-close">近接武器モーション</h2>
-      <div id="close-groups"></div>
-    </section>
+  <div class="gauges">
+    <div class="speed" id="flySpeedo">0 <small>km/h</small></div>
+    <div class="stat">高度<b><span id="flyAlt">0</span> <small>m</small></b></div>
+    <div class="stat">スロットル<b><span id="flyThr">0</span><small>%</small></b></div>
+    <div class="stat">残弾<b>∞</b></div>
   </div>
-
-  <!-- ===== TAB: 遠距離武器 ===== -->
-  <div class="tab-pane" id="tab-ranged" role="tabpanel">
-    <section aria-labelledby="h-ranged">
-      <h2 id="h-ranged">遠距離武器モーション</h2>
-      <div id="ranged-groups"></div>
-      <h2>弾エフェクト（テスト発射）</h2>
-      <div class="row">
-        <button class="act" id="test-fire" type="button">弾を撃つ（色は押すたび切替）</button>
-      </div>
-    </section>
+  <div class="keys">W/S スロットル　Space/Shift 上下　クリック 機銃　F ミサイル</div>
+  <div class="btns">
+    <button id="flyUpBtn" class="uibtn touchonly" type="button">上昇</button>
+    <button id="flyDownBtn" class="uibtn touchonly" type="button">下降</button>
+    <button id="gunBtn" class="uibtn touchonly" type="button">機銃</button>
+    <button id="missileBtn" class="uibtn touchonly" type="button">ミサイル F</button>
+    <button id="flyCamBtn" class="uibtn" type="button">視点 C</button>
+    <button id="flyExitBtn" class="uibtn" type="button">降機 E</button>
   </div>
-
-  <!-- ===== TAB 3: 表情 ===== -->
-  <div class="tab-pane" id="tab-expr" role="tabpanel">
-    <section aria-labelledby="h-expr">
-      <h2 id="h-expr">表情プリセット <button class="act small" id="expr-reset" type="button">リセット</button></h2>
-      <div class="row" id="expr-presets">
-        <button class="act" data-expr="happy" type="button">笑顔</button>
-        <button class="act" data-expr="angry" type="button">怒り</button>
-        <button class="act" data-expr="sad" type="button">悲しみ</button>
-        <button class="act" data-expr="surprised" type="button">驚き</button>
-        <button class="act" data-expr="relaxed" type="button">ほっと</button>
-      </div>
-      <p class="hint">追加の表情（モデルに含まれるもの）：</p>
-      <div class="row" id="expr-extra">
-        <button class="act" data-expr="sleepy" type="button">眠い</button>
-        <button class="act" data-expr="zito" type="button">ジト目</button>
-        <button class="act" data-expr="satori" type="button">さとり</button>
-        <button class="act" data-expr="fun" type="button">にっこり</button>
-        <button class="act" data-expr="dislike" type="button">不機嫌</button>
-        <button class="act" data-expr="wink" type="button">ウインク</button>
-        <button class="act" data-expr="pout" type="button">ふくれっ面</button>
-        <button class="act" data-expr="pien" type="button">ぴえん</button>
-        <button class="act" data-expr="heart" type="button">ハート目</button>
-        <button class="act" data-expr="twinkle" type="button">キラキラ目</button>
-        <button class="act" data-expr="pero" type="button">てへぺろ</button>
-      </div>
-      <p class="hint">口の形：</p>
-      <div class="row" id="mouth-row">
-        <button class="act" data-mouth="aa" type="button">あ</button>
-        <button class="act" data-mouth="ih" type="button">い</button>
-        <button class="act" data-mouth="ou" type="button">う</button>
-        <button class="act" data-mouth="ee" type="button">え</button>
-        <button class="act" data-mouth="oh" type="button">お</button>
-        <button class="act" data-mouth="" type="button">閉じる</button>
-      </div>
-      <div class="row">
-        <button class="act" id="blink-once" type="button">まばたきする</button>
-      </div>
-      <details class="grp" open>
-        <summary>表情スライダー</summary>
-        <div id="expr-sliders"></div>
-      </details>
-    </section>
-  </div>
-
-  <!-- ===== TAB 4: 撮影・色・ライティング ===== -->
-  <div class="tab-pane" id="tab-look" role="tabpanel">
-    <section aria-labelledby="h-shot">
-      <h2 id="h-shot">スクリーンショット</h2>
-      <div class="row">
-        <button class="act" id="shot" type="button">PNG保存</button>
-        <button class="act" id="shot-alpha" type="button">背景透過PNG保存</button>
-      </div>
-    </section>
-
-    <section aria-labelledby="h-light">
-      <h2 id="h-light">ライティング <button class="act small" id="light-reset" type="button">初期値</button></h2>
-      <div class="slider"><span>主ライト</span><input type="range" id="light-key" min="0" max="3" step="0.05" value="1.6" aria-label="主ライト強さ" /><output id="light-key-out">1.60</output></div>
-      <div class="slider"><span>光・左右</span><input type="range" id="light-az" min="-180" max="180" step="1" value="39" aria-label="光の左右角度" /><output id="light-az-out">39°</output></div>
-      <div class="slider"><span>光・高さ</span><input type="range" id="light-el" min="5" max="85" step="1" value="45" aria-label="光の高さ角度" /><output id="light-el-out">45°</output></div>
-      <div class="slider"><span>環境光</span><input type="range" id="light-amb" min="0" max="2" step="0.05" value="0.85" aria-label="環境光の強さ" /><output id="light-amb-out">0.85</output></div>
-      <div class="slider"><span>露出</span><input type="range" id="light-exp" min="0.5" max="1.8" step="0.05" value="1.05" aria-label="画面の露出" /><output id="light-exp-out">1.05</output></div>
-      <div class="toggle"><span>地面の影を表示</span><button id="tg-shadow" aria-pressed="true" aria-label="地面の影を表示" type="button"></button></div>
-      <div class="toggle"><span>1m方眼グリッド床</span><button id="tg-grid" aria-pressed="true" aria-label="1m方眼グリッド床" type="button"></button></div>
-    </section>
-
-    <section aria-labelledby="h-auto">
-      <h2 id="h-auto">自動の動き・背景・表示</h2>
-      <div class="toggle"><span>自動まばたき</span><button id="tg-blink" aria-pressed="true" aria-label="自動まばたき" type="button"></button></div>
-      <div class="toggle"><span>呼吸（アイドル待機）</span><button id="tg-breath" aria-pressed="true" aria-label="呼吸" type="button"></button></div>
-      <div class="toggle"><span>髪・しっぽの揺れ（SpringBone）</span><button id="tg-sway" aria-pressed="true" aria-label="髪としっぽの揺れ" type="button"></button></div>
-      <div class="toggle"><span>ポインターを目・頭で追う</span><button id="tg-look" aria-pressed="false" aria-label="ポインターを目と頭で追う" type="button"></button></div>
-      <div class="toggle"><span>ターンテーブル（自動回転）</span><button id="tg-spin" aria-pressed="false" aria-label="ターンテーブル" type="button"></button></div>
-      <div class="toggle"><span>ワイヤーフレーム</span><button id="tg-wire" aria-pressed="false" aria-label="ワイヤーフレーム" type="button"></button></div>
-      <p class="hint">背景：</p>
-      <div class="swatches" id="bg-swatches">
-        <button data-bg="sky" class="on" style="background:linear-gradient(180deg,#2e7cd6,#a9d6f5)" aria-label="青空" type="button"></button>
-        <button data-bg="studio" style="background:#232733" aria-label="スタジオ" type="button"></button>
-        <button data-bg="pink" style="background:#f6c6d3" aria-label="ピンク" type="button"></button>
-        <button data-bg="mint" style="background:#bfe6dd" aria-label="ミント" type="button"></button>
-        <button data-bg="night" style="background:#0d1020" aria-label="夜" type="button"></button>
-        <button data-bg="white" style="background:#f4f4f6" aria-label="白" type="button"></button>
-      </div>
-    </section>
-
-    <section aria-labelledby="h-color">
-      <h2 id="h-color">色替え <button class="act small" id="color-reset" type="button">色をリセット</button></h2>
-      <details class="grp">
-        <summary>プリセット＆マテリアル色</summary>
-        <div id="color-presets"></div>
-        <div id="color-pair">
-          <div class="slider"><span>フーディ</span><input type="color" id="hoodie-color" value="#f6c6d3" aria-label="フーディの色" /></div>
-          <div class="slider"><span>クロッグ</span><input type="color" id="clog-color" value="#f0a6be" aria-label="クロッグの色" /></div>
-        </div>
-        <p class="hint">マテリアルごとの色（全モデル共通）：</p>
-        <div id="mat-colors"></div>
-      </details>
-    </section>
-  </div>
-
-  <!-- ===== TAB 5: モデル ===== -->
-  <div class="tab-pane" id="tab-model" role="tabpanel">
-    <section aria-labelledby="h-model">
-      <h2 id="h-model">モデル読み込み</h2>
-      <label class="act openmodel" for="file-open">別のVRM / GLBファイルを開く</label>
-      <p class="hint">.vrm（VRM 1.0 / 0.x）・.glb ファイルを画面にドラッグ＆ドロップしても読み込めます。<br />左ドラッグで回転、ホイール／ピンチで拡大縮小、右ドラッグで平行移動できます。</p>
-      <div id="modelinfo"></div>
-    </section>
-  </div>
-</aside>
-
-<div id="overlay" role="status" aria-live="polite"><div class="box">
-  <div class="ring" aria-hidden="true"></div>
-  <p id="overlay-title">モデルを読み込んでいます…</p>
-  <p id="overlay-sub">しばらくお待ちください</p>
-</div></div>
-<div id="dropveil">VRM / GLB ファイルをドロップして読み込む</div>
-<div id="errbox" role="alert"></div>
+</div>
+<div id="stick"><div id="stickKnob"></div></div>
+<button id="jumpBtn" class="uibtn" type="button">ジャンプ</button>
+<div id="titlePage">
+  <div class="tp-sub">HAKONIWA RAILWAY SIMULATOR</div>
+  <h1>箱庭鉄道シミュレータ</h1>
+  <div class="tp-lead">機関庫で編成を眺めて、本線を運転しよう</div>
+  <button id="startBtn" type="button" disabled>読み込み中…</button>
+  <div class="tp-keys">クリック / Enter / Space でスタート</div>
+  <div class="tp-build">BUILD 2026-12-25.25</div>
+</div>
+<div id="loading">
+  <div class="big">箱庭鉄道シミュレータ</div>
+  <div id="loadmsg">読み込み中…</div>
+  <div id="barwrap"><div id="bar"></div></div>
+</div>
+<div id="errbox"></div>
 
 <script src="assets/three.min.js"></script>
-<script src="js/core.js?v=2026-12-25.37"></script>
-<script src="js/shot_effects.js?v=2026-12-02.06"></script>
-<script src="js/motions/registry.js?v=2026-11-20.05"></script>
-<script src="js/motions/basic.js?v=2026-12-25.37"></script>
-<script src="js/motions/sword.js?v=2026-11-26.04"></script>
-<script src="js/motions/vs.js?v=2026-11-26.04"></script>
-<script src="js/motions/exvs.js?v=2026-11-26.04"></script>
-<script src="js/motions/exvs_sword.js?v=2026-11-26.04"></script>
-<script src="js/motions/emotes.js?v=2026-11-26.04"></script>
-<script src="js/motions/emotes_greeting.js?v=2026-12-02.01"></script>
-<script src="js/motions/emotes_emotion.js?v=2026-12-02.01"></script>
-<script src="js/motions/emotes_daily.js?v=2026-12-02.01"></script>
-<script src="js/motions/emotes_playful.js?v=2026-12-02.01"></script>
-<script src="js/motions/emotes_loop.js?v=2026-12-02.02"></script>
-<script src="js/motions/emotes_idol.js?v=2026-12-02.03"></script>
-<script src="js/motions/throw_actions.js?v=2026-12-02.04"></script>
-<script src="js/motions/weapon_unique_arts.js?v=2026-12-02.09"></script>
-<script src="js/motions/weapon_unique_arts_2.js?v=2026-12-03.24"></script>
-<script src="js/motions/chainsaw_arts.js?v=2026-12-14.33"></script>
-<script src="js/motions/sword_arts_extra.js?v=2026-12-03.24"></script>
-<script src="js/motions/guard_actions.js?v=2026-12-03.10"></script>
-<script src="js/motions/fist_weapon_arts.js?v=2026-12-03.24"></script>
-<script src="js/motions/kick_melee_arts.js?v=2026-12-03.24"></script>
-<script src="js/motions/acro_moves.js?v=2026-12-03.24"></script>
-<script src="js/motions/status_reactions.js?v=2026-12-03.24"></script>
-<script src="js/motions/recovery_actions.js?v=2026-12-03.24"></script>
-<script src="js/motions/melee.js?v=2026-11-20.05"></script>
-    <script src="js/motions/shooting.js?v=2026-12-14.31"></script>
-<script src="js/motions/melee_weapons.js?v=2026-12-15.34"></script>
-<script src="js/ui.js?v=2026-12-02.01"></script>
+<script>
+(function(){
+"use strict";
+var D2R = Math.PI / 180;
+
+/* ================= 展示編成リスト =================
+   GLBは実寸メートル。Blender書き出しのglTF座標では
+   車体長=X軸（正面+X）・上=Y軸・幅=Z軸 になっているため回転は不要
+   （後尾車だけY軸180度回転で前後逆転させる）。
+   電車系は先頭車＋前後逆転した後尾車の無理やり2両編成、
+   機関車系は24系客車2両を牽引する編成。配置は実測BBoxで前端を揃える。 */
+var COACH = 'models/ohanefu25_white.glb';
+/* 車両の向き設定は必ずこの関数を通す（2026-12-25 実機スクリーンショット
+   「500系2両とも貫通扉側が同じ向きで、ノーズが連結部に埋まっている」報告）。
+   モデルの正面（ノーズ／運転台）は +X、貫通扉のある妻面は -X
+   （500系は Rear_Gangway_Door が x=-13.7、ノーズは +X 側で実測確認）。
+   yaw は編成進行方向の向き。flip の車両（後尾車）は進行方向と逆に
+   ノーズが向くよう 180度回す。rotation.y への部分代入ではなく
+   rotation.set で全成分を明示し、クローン元（展示状態）の回転が
+   残って二重にかかる余地をなくす */
+function setCarYaw(holder, yaw, flip){
+  holder.rotation.set(0, yaw + (flip ? Math.PI : 0), 0);
+  holder.updateMatrix();
+}
+function emu(file, name, sub, gauge, maxKmh){
+  return { name:name, sub:sub + '（2両編成）', gauge:gauge, maxKmh:maxKmh || 130,
+           cars:[{ file:file, flip:false }, { file:file, flip:true }] };
+}
+function gustavFormation(){
+  // 500系が46cm列車砲「ミニグスタフ」を牽引。砲身は後方を向けて
+  // 牽引し、運転中 F キーで後方へ発砲できる（残弾無限）
+  return { name:'500系＋ミニグスタフ', sub:'46cm列車砲牽引（Fで発砲）', gauge:1.435, gun:true, maxKmh:180,
+           cars:[{ file:'models/series500_7000_lead.glb', flip:false },
+                 { file:'models/mini_gustav.glb', flip:true, gun:true }] };
+}
+function loco(file, name, sub, maxKmh){
+  return { name:name, sub:sub + '＋24系客車2両', gauge:1.067, maxKmh:maxKmh || 110,
+           cars:[{ file:file, flip:false },
+                 { file:COACH, flip:false }, { file:COACH, flip:true }] };
+}
+/* 配置順（2026-12-25 ユーザー指示で組み直し）。
+   配列の添字がそのまま展示線路の並び（南端 i=0, z=-59.5 〜 北端 i=24, z=+108.5）。
+   中央 i=12（z=24.5）はドクターイエロー、両隣が700系とE5系はやぶさ
+   （「中央は、新幹線700 e5 ドクターイエロー」）。
+   中央寄りに大阪メトロ400系（地下鉄）・江ノ電300形・C62形SL（人気側）、
+   その外にE6系こまち・500系・E235系・E259系。
+   駅側（南側、箱庭駅寄り）はブルートレイン組（EF66形・EF81形3色＋24系客車）。
+   都市側（北側、新箱庭駅寄り）は関西の列車（225系2番台・583系・京阪3形式・
+   287系くろしお・281系はるか・287系こうのとり・683系サンダーバード）。
+   500系＋ミニグスタフは都市側の北端にひっそりと置く。
+   カラバリ・同形式は隣同士。 */
+var FORMATIONS = [
+  loco('models/ef81_rose_pink.glb',     'EF81形 ローズピンク','日本海縦貫線', 110),
+  loco('models/ef81_twilight.glb',      'EF81形 トワイライト色','トワイライトエクスプレス牽引', 110),
+  loco('models/ef81_hokutosei.glb',     'EF81形 北斗星色',  '北斗星牽引', 110),
+  loco('models/ef66.glb',               'EF66形電気機関車', 'ブルートレイン牽引', 110),
+  emu('models/e259_nex_lead.glb',      'E259系',          '特急「成田エクスプレス」',   1.067, 130),
+  emu('models/e235_lead_car.glb',       'E235系',          '他地域からの貸し出し展示',   1.067, 120),
+  emu('models/series500_7000_lead.glb', '500系7000番台',   '山陽新幹線「こだま」',       1.435, 320),
+  emu('models/series_e5_komachi.glb',   'E6系こまち','秋田新幹線「こまち」', 1.435, 320),
+  loco('models/c62.glb',                'C62形蒸気機関車',  '東海道本線の花形機関車', 100),
+  emu('models/enoden300_lead.glb',    '江ノ電300形',      '江ノ島電鉄・305編成',        1.067, 45),
+  emu('models/metro400_lead.glb',      '大阪メトロ400系',  '中央線（市鉄）',             1.435, 95),
+  emu('models/series700_standard_lead.glb','700系',          '東海道・山陽新幹線',         1.435, 320),
+  emu('models/series923_doctor_yellow_lead.glb','923形ドクターイエロー','電気軌道総合試験車',1.435, 320),
+  emu('models/series_e5_hayabusa.glb',  'E5系はやぶさ',    '東北新幹線「はやぶさ」',     1.435, 320),
+  emu('models/series225_100_lead.glb',  '225系100番台',    '新快速',                     1.067, 130),
+  emu('models/series225_5000_lead.glb', '225系5000番台',   '関空・紀州路快速',           1.067, 130),
+  emu('models/series583_lead_car.glb',  '583系',           '寝台特急「きたぐに」',       1.067, 120),
+  emu('models/keihan8000_lead_car.glb', '京阪8000系',      '京阪特急',                   1.435, 110),
+  emu('models/keihan13000_lead_car.glb','京阪13000系','京阪通勤車',1.435, 110),
+  emu('models/keihan3000_lead_car.glb', '京阪3000系','京阪特急',  1.435, 110),
+  emu('models/series287_kuroshio.glb',  '287系くろしお', '特急「くろしお」',           1.067, 130),
+  emu('models/series287_haruka.glb',    '281系はるか',   '特急「はるか」',             1.067, 130),
+  emu('models/series287_kounotori.glb', '287系こうのとり','特急「こうのとり」',        1.067, 130),
+  emu('models/series287_thunderbird.glb','683系サンダーバード','特急「サンダーバード」',1.067, 130),
+  gustavFormation()
+];
+
+/* ================= 車両説明データ =================
+   説明ウィンドウ（Iキー／「説明を読む」ボタン）と3D説明板の一文に使う。
+   その車両として言い切って説明する（ミニグスタフだけは架空の読み物）。
+   江ノ電・大阪メトロ400系は組み込み前だが、編成名が一致すればそのまま使えるよう
+   先に用意しておく（名前が違う場合は汎用文が出る）。 */
+var VEHICLE_INFO = {
+  'EF81形 ローズピンク': { year:'1968年', route:'日本海縦貫線（北陸・羽越・奥羽本線など）', speed:'110km/h',
+    plate:'交直流電気機関車。日本海側の幹線を支えた',
+    body:'交流と直流の両方で走れる交直流電気機関車。日本海縦貫線のように電化方式が切り替わる路線でも機関車を交換せずに直通できるのが強みで、貨物列車から寝台特急まで幅広く牽引した。\nローズピンク（赤13号）は国鉄時代の標準色。ここでは24系客車を牽くブルートレイン編成で展示している。' },
+  'EF81形 トワイライト色': { year:'1968年（機関車）／1989年（トワイライトエクスプレス）', route:'大阪〜札幌（寝台特急トワイライトエクスプレス）', speed:'110km/h',
+    plate:'豪華寝台特急「トワイライトエクスプレス」牽引色',
+    body:'大阪と札幌を結んだ豪華寝台特急「トワイライトエクスプレス」の牽引機として、深緑に黄色の帯を巻いた専用色に塗られたEF81形。日本海沿いを丸一日かけて走る長距離列車の先頭に立った。\n列車は2015年に運行を終えたが、この色は今も人気が高い。' },
+  'EF81形 北斗星色': { year:'1968年（機関車）／1988年（北斗星）', route:'上野〜札幌（寝台特急北斗星）', speed:'110km/h',
+    plate:'寝台特急「北斗星」の牽引色。赤に銀帯',
+    body:'上野と札幌を結んだ寝台特急「北斗星」の牽引機の色。赤2号の車体に銀色の帯を巻き、客車と塗装を揃えた編成美で知られた。\n北斗星は2015年に運行を終えた。EF66形と並ぶブルートレインの顔として展示している。' },
+  '583系': { year:'1968年', route:'寝台特急「きたぐに」など（東北・北陸方面）', speed:'120km/h',
+    plate:'昼は座席、夜は寝台に変わる世界初の電車',
+    body:'昼間は特急の座席車、夜は寝台車に変身する世界初の昼夜兼用電車。座席を倒して寝台を組み立てる仕組みで、1編成で昼と夜の両方を稼ぐ国鉄の意欲作だった。\n晩年は大阪〜新潟の急行「きたぐに」で活躍し、2013年に引退した。' },
+  '683系サンダーバード': { year:'2001年', route:'特急「サンダーバード」（大阪〜敦賀・北陸方面）', speed:'130km/h',
+    plate:'北陸特急の顔。青い帯の流線型',
+    body:'大阪と北陸を結ぶ特急「サンダーバード」の車両。681系の後継として2001年に登場し、青い帯の流線型の顔が北陸特急の象徴になった。\n振り子装置を持たない代わりに車体傾斜でカーブを速く抜け、湖西線経由で北陸へ向かう。' },
+  '225系5000番台': { year:'2010年', route:'阪和線・関空快速／紀州路快速', speed:'120km/h',
+    plate:'関空快速・紀州路快速の主力。青帯',
+    body:'JR西日本の近郊型電車225系のうち、阪和線で関空快速・紀州路快速に使われる番台。関西空港へのアクセス列車として、大きな荷物を持つ旅行客も多く乗る。\n青い帯が阪和線系統の目印で、100番台の茶色い帯と見比べると面白い。' },
+  '225系100番台': { year:'2016年', route:'東海道・山陽本線 新快速（米原〜姫路）', speed:'130km/h',
+    plate:'新快速の主力。130km/hで京阪神を駆ける',
+    body:'京阪神地区の新快速を担うJR西日本の近郊型電車。最高130km/hは在来線トップクラスで、私鉄の料金不要特急に相当する速さで米原〜姫路を結ぶ。\n100番台は2016年登場のマイナーチェンジ車で、鋭いライトケースの顔が特徴。' },
+  'E235系': { year:'2015年', route:'山手線（東京）', speed:'120km/h',
+    plate:'山手線の顔。黄緑の帯が目印',
+    body:'東京の山手線を走るJR東日本の通勤型電車。黄緑色の帯と、車体側面のデジタルサイネージが特徴で、E231系の後継として2015年に登場した。\nこの機関庫では「他地域からの貸し出し展示」という扱いで並んでいる。' },
+  '700系': { year:'1999年', route:'東海道・山陽新幹線「のぞみ」「ひかり」「こだま」', speed:'285km/h（山陽）／270km/h（東海道）',
+    plate:'カモノハシの先頭形状で騒音を抑えた新幹線',
+    body:'先頭の「カモノハシ」形状でトンネル突入時の騒音を抑えた東海道・山陽新幹線の車両。1999年に登場し、のぞみからこだままで幅広く使われた。\nドクターイエロー（923形）はこの700系が母体で、隣に並べて見比べられる。' },
+  '500系7000番台': { year:'1997年（500系）／2008年（7000番台こだま転用）', route:'山陽新幹線「こだま」', speed:'300km/h（のぞみ時代）',
+    plate:'円筒形の車体と長いノーズ。元300km/hのぞみ',
+    body:'円筒形に近い車体断面と長いノーズで、営業運転300km/hを実現した山陽新幹線の花形。1997年に「のぞみ」でデビューし、速さと見た目の両方で人気を集めた。\n7000番台はこだま用に転用された編成。機関庫では中央寄りの人気枠に置いている。' },
+  '923形ドクターイエロー': { year:'2001年', route:'東海道・山陽新幹線（検測専用）', speed:'270km/h',
+    plate:'新幹線のお医者さん。見ると幸せになれるという',
+    body:'線路や架線の状態を走りながら測る新幹線の検測専用車両。黄色い車体から「ドクターイエロー」と呼ばれ、運行時刻が公表されないため「見ると幸せになれる」と言われてきた。\n700系が母体。屋根の観測ドームや検測窓が通常車両との違い。' },
+  'E5系はやぶさ': { year:'2011年', route:'東北・北海道新幹線「はやぶさ」', speed:'320km/h',
+    plate:'国内最速320km/h。常盤グリーンのロングノーズ',
+    body:'東京と新青森・新函館北斗を結ぶ「はやぶさ」の車両。最高320km/hは国内の営業運転で最速で、約15mの長いノーズはトンネル騒音対策。\n常盤グリーンと飛雲ホワイト、はやてピンク帯の組み合わせが東北新幹線の顔になっている。' },
+  'E6系こまち': { year:'2013年', route:'秋田新幹線「こまち」', speed:'320km/h（新幹線区間）／130km/h（在来線区間）',
+    plate:'茜色の秋田新幹線。E5系と連結して320km/h',
+    body:'東京と秋田を結ぶ「こまち」の車両。新幹線区間ではE5系と連結して320km/hで走り、盛岡から先は在来線に乗り入れるミニ新幹線方式。\n茜色と飛雲ホワイトのツートンが目印。在来線区間では車体が小さく、ホームとの隙間を埋めるステップが出るのもミニ新幹線らしいところ。' },
+  'E259系': { year:'2009年', route:'特急「成田エクスプレス」（都心〜成田空港）', speed:'130km/h',
+    plate:'成田空港アクセス特急。赤と黒の顔',
+    body:'東京・新宿・横浜などと成田空港を結ぶ特急「成田エクスプレス」の車両。2009年に登場し、大きな荷物置き場など空港アクセスらしい設備を持つ。\n赤い帯と黒い前面マスクが特徴で、名前の知名度は一般人にも高い。' },
+  'C62形蒸気機関車': { year:'1948年', route:'東海道本線など（特急「つばめ」「はと」牽引）', speed:'100km/h',
+    plate:'日本最大級の旅客用蒸気機関車',
+    body:'1948年に登場した日本最大級の旅客用蒸気機関車。東海道本線の特急「つばめ」「はと」を牽引した花形で、4-6-4の車輪配置（ハドソン）と大きな動輪が特徴。\n蒸気機関車の最高速度記録129km/hを出した形式としても知られる。' },
+  'EF66形電気機関車': { year:'1968年', route:'東海道・山陽本線（ブルートレイン・高速貨物）', speed:'110km/h',
+    plate:'ブルートレインと高速貨物を牽いた力持ち',
+    body:'東海道・山陽本線の花形電気機関車。夜は寝台特急ブルートレインを、昼は高速貨物列車を牽引し、1両で寝台客車20両級を引く出力を持っていた。\n青い車体と流線型の前面が特徴で、機関庫では駅側のブルートレイン組に並んでいる。' },
+  '287系くろしお': { year:'2011年（287系）／2012年（くろしお投入）', route:'特急「くろしお」（新大阪〜白浜・新宮）', speed:'130km/h',
+    plate:'紀勢本線の特急。オーシャングリーンの帯',
+    body:'新大阪と紀伊半島の白浜・新宮を結ぶ特急「くろしお」の車両。海沿いを走る列車らしく、帯はオーシャングリーン。\n287系は683系の設計思想を受け継いだJR西日本の直流特急車で、くろしお・こうのとりなど複数の特急で活躍している。' },
+  '281系はるか': { year:'1994年', route:'特急「はるか」（京都・大阪〜関西空港）', speed:'130km/h',
+    plate:'関空特急「はるか」。青い帯が目印',
+    body:'京都・大阪と関西空港を結ぶ特急「はるか」の車両。関西空港開港に合わせて1994年に登場し、大きな荷物置き場など空港アクセスらしい設備を持つ。\n青い帯と流線型の顔が目印で、京都から関空まで乗り換えなしで行けるのが強み。' },
+  '287系こうのとり': { year:'2011年', route:'特急「こうのとり」（新大阪〜福知山・城崎温泉）', speed:'130km/h',
+    plate:'北近畿特急。赤い帯が目印',
+    body:'新大阪と福知山・城崎温泉を結ぶ特急「こうのとり」の車両。2011年に287系が投入され、列車名も「北近畿」から改められた。\n赤い帯が北近畿方面の目印で、くろしお・はるかと並べると、帯の色で行き先が分かるのが面白い。' },
+  '京阪8000系': { year:'1989年', route:'京阪本線 特急（淀屋橋〜出町柳）', speed:'110km/h',
+    plate:'京阪特急の顔。上深紅・下山吹のツートン',
+    body:'京阪電気鉄道の特急用車両。上が深紅、下が山吹色のツートンカラーは京阪特急の伝統で、鳩のマークとあわせて一目で分かる。\n4号車はダブルデッカー、6号車はプレミアムカーという編成も京阪特急らしいところ。' },
+  '京阪13000系': { year:'2012年', route:'京阪本線・交野線・宇治線（通勤車）', speed:'110km/h',
+    plate:'京阪の通勤車。濃緑と白のシティ・コミューター色',
+    body:'京阪の通勤用車両。上が濃緑、下が白、黄緑の帯という「シティ・コミューター」色が特徴で、京阪本線の普通から準急まで幅広く使われる。\n交野線・宇治線の支線でも走る、京阪の日常の顔である。' },
+  '京阪3000系': { year:'2008年', route:'京阪本線 快速特急「洛楽」・特急', speed:'110km/h',
+    plate:'紺と白の京阪特急。金帯のプレミアムカー',
+    body:'京阪の特急・快速特急「洛楽」用車両（2代目3000系）。エレガントブルーの紺と白、金帯が特徴で、8000系の深紅とは対照的な落ち着いた色合い。\n6号車のプレミアムカーは座席指定で、京阪特急のもう一つの顔になっている。' },
+  '500系＋ミニグスタフ': { year:'架空（実在しない）', route:'箱庭本線（500系牽引）', speed:'300km/h（牽引時）／砲弾初速265m/s',
+    plate:'46cm列車砲。撃てる。残弾無限',
+    body:'本車は実在しない。80cm列車砲グスタフは複線を丸ごと占有する巨砲で、この機関庫には入らなかった。そこで口径46cm・標準軌1435mm単線・全長26mに縮小した「ミニ新幹線方式」の派生型として設計されたのが本車である。\n塗装はオリーブドラブ。牽引は500系新幹線。運転中Fキーで後方へ発砲できる。残弾は無限である。機関庫の編成表では「特別展示」に分類される。' },
+  '江ノ電300形': { year:'1956年', route:'江ノ島電鉄線（藤沢〜鎌倉）', speed:'45km/h（営業）／60km/h（設計）',
+    plate:'江ノ電の顔。緑とクリームの2両編成',
+    body:'藤沢と鎌倉を結ぶ江ノ電の代表形式。緑とクリームの塗装で、民家の軒先や海岸沿いを走る姿が湘南の風景として親しまれている。\n2車体連接の2両編成が実物どおりで、現在は305編成1本が現役。軌間はJR在来線と同じ1067mm。' },
+  '江ノ電': { year:'1956年（300形）', route:'江ノ島電鉄線（藤沢〜鎌倉）', speed:'45km/h（営業）',
+    plate:'江ノ電の顔。緑とクリームの2両編成',
+    body:'藤沢と鎌倉を結ぶ江ノ電。緑とクリームの塗装で、民家の軒先や海岸沿いを走る姿が湘南の風景として親しまれている。\n2両編成が実物どおりで、軌間はJR在来線と同じ1067mm。' },
+  '大阪メトロ400系': { year:'2023年', route:'大阪メトロ中央線・近鉄けいはんな線', speed:'95km/h',
+    plate:'宇宙船みたいな顔の中央線新型車両',
+    body:'大阪メトロ中央線の新型車両。八角形の大きな黒いガラス面を緑の縁取りが囲む前面は「宇宙船みたい」と話題になった。2025年大阪・関西万博の輸送力増強も目的の一つ。\n私鉄ではなく、大阪市が大株主のOsaka Metro（旧・大阪市営地下鉄）の車両。いわば市鉄である。' },
+  'Osaka Metro400系': { year:'2023年', route:'大阪メトロ中央線・近鉄けいはんな線', speed:'95km/h',
+    plate:'宇宙船みたいな顔の中央線新型車両',
+    body:'大阪メトロ中央線の新型車両。八角形の大きな黒いガラス面を緑の縁取りが囲む前面は「宇宙船みたい」と話題になった。2025年大阪・関西万博の輸送力増強も目的の一つ。\n私鉄ではなく、大阪市が大株主のOsaka Metro（旧・大阪市営地下鉄）の車両。いわば市鉄である。' },
+  'F-35B': { year:'2015年（米海兵隊で運用開始）', route:'特別展示広場（イースターエッグ）', speed:'マッハ1.6級',
+    plate:'特別展示。近づいてEで乗り込み・飛行可',
+    body:'短距離離陸・垂直着陸ができるステルス戦闘機。鉄道博物館に置いてある理由は特にない。\n近づいてEキーで乗り込むと自由に空を飛べて、機銃とミサイルが残弾無限で撃てる。' }
+};
+function vehicleInfo(name){
+  return VEHICLE_INFO[name] || null;
+}
+
+var TRACK_SPACING = 7;                 // 展示線路の間隔(m)
+var FRONT_X = 14;                      // 編成前端を揃えるX位置
+var RAIL_TOP_Y = 0.18;                 // レール上面の高さ
+var HALL = { xMin:-80, xMax:38, zMin:-67, zMax:116, h:10 };  // ミニグスタフ編成の北端増設で拡張  // 南辺コース(z=-72)にぶつかるため拡張は北側のみ  // 展示線路は西端入線・東端出庫の通過線
+/* 運転コース（館外、Nゲージ的な周回コース。全長約3.0km）
+   制御点 [x, y(標高), z]。南辺が駅ホーム直線（約900m）、東辺で高架・橋、
+   北辺直線にトンネル。2026-12-25 ユーザー要望「もっとでかいコースで、
+   直線300km楽しみたい」で旧970mコースから約3倍に拡大。
+   南辺 z=-72 は博物館・駅・スロート接続を維持するため不変。
+   同日実機報告「くねくねしすぎ」で、北辺のS字のうねり（z=405〜425の
+   出入り）と東西辺の膨らみをやめ、角丸長方形（直線＋緩い四隅カーブ）に
+   整えた。トンネル(300,420)・橋(580,140)・踏切(-300,420)の位置は維持。 */
+var COURSE_POINTS = [
+  [0,0,-72],[250,0,-72],[450,0,-72],[500,0.88,-62],[542,1.75,-34],[570,2.62,8],
+  [580,3.5,58],[580,6,140],[580,5,232],[580,5,290],[570,4.5,340],[542,4,382],
+  [500,3.5,410],[450,3,420],[300,3,420],[150,3,420],[0,3,420],[-150,3,420],
+  [-300,3,420],[-450,3,420],[-500,2.7,410],[-542,2.4,382],[-570,2.1,340],
+  [-580,1.8,290],[-580,0.6,140],[-580,0.3,58],[-570,0.22,8],[-542,0.15,-34],
+  [-500,0.08,-62],[-450,0,-72],[-250,0,-72]
+];
+var STATION_POS = { x:0, z:-72 };   // 箱庭駅（南辺直線、機関庫＝駅）
+/* 風景・小物（都市開発シムの資産を転用。出典はREADME参照） */
+var SCENERY_FILES = [
+  'infra_platform_side','infra_platform_roof','infra_station_small',
+  'infra_level_crossing','infra_tunnel_portal','infra_bridge_girder',
+  'infra_catenary_single','infra_signal_3','infra_footbridge','infra_switch_machine',
+  'prop_tree_broadleaf','prop_tree_pine','prop_bench','prop_station_sign',
+  'prop_vending_machine','prop_streetlight','prop_car_sedan','prop_car_kei',
+  'prop_utility_pole',
+  'bldg_house_kawara_2f','bldg_house_wood_2f','bldg_house_modern_2f',
+  'bldg_house_hiraya_1f','bldg_machiya_2f','bldg_commercial_conbini_1f',
+  'bldg_apartment_low_3f','bldg_shrine_1f','bldg_school_3f',
+  'bldg_commercial_station_3f'
+].map(function(n){ return 'models/scenery/' + n + '.glb'; });
+/* 初期スポーンは館中央（2026-12-25 ユーザー要望「中央にスポーンして」）。
+   編成前端（x=14）の東側、中央のドクターイエロー（z=24.5）と
+   E5系はやぶさ（z=31.5）の間の線路間（z=28）に立ち、編成列（-X）を向く。人気編成が目の前に並び、
+   左右に展示全体が見渡せる。リスポーン（R）・ワープ「中央」も同じ位置。 */
+var SPAWN = { x:22, z:28, yaw:-Math.PI / 2 };  // 中央ドクターイエロー(z=24.5)とE5系はやぶさ(z=31.5)の間の線路間
+
+function trackZ(i){ return (i - (FORMATIONS.length - 1) / 2) * TRACK_SPACING + 24.5; }  // 編成追加で既存位置がずれないようオフセット調整  // 南辺コース回避のため線路群を北へ寄せる（既存編成の位置は不変、増設分は北端の京阪コーナーへ）
+
+/* ================= renderer / scene ================= */
+var stage = document.getElementById('stage');
+var loadmsg = document.getElementById('loadmsg');
+var bar = document.getElementById('bar');
+var errbox = document.getElementById('errbox');
+var errTimer = null;
+function showError(msg){
+  errbox.style.display = 'block';
+  errbox.style.background = 'rgba(255,240,238,.92)';
+  errbox.style.borderColor = '#d8a49e';
+  errbox.style.color = '#8c1d18';
+  errbox.textContent = 'エラー: ' + msg;
+  if (errTimer) clearTimeout(errTimer);
+  errTimer = setTimeout(function(){ errbox.style.display = 'none'; }, 8000);
+}
+window.addEventListener('error', function(e){ showError(e.message || '不明なエラー'); });
+
+var renderer = new THREE.WebGLRenderer({ antialias:true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFShadowMap;
+if ('outputColorSpace' in renderer && THREE.SRGBColorSpace) renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.05;
+stage.appendChild(renderer.domElement);
+
+var scene = new THREE.Scene();
+scene.background = new THREE.Color(0xdfe7ee);
+scene.fog = new THREE.Fog(0xdfe7ee, 400, 2200);
+
+var camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.1, 5000);
+
+scene.add(new THREE.HemisphereLight(0xffffff, 0x8a97a3, 0.95));
+var sun = new THREE.DirectionalLight(0xfff2dd, 1.6);
+sun.position.set(40, 60, 30);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.camera.left = -85; sun.shadow.camera.right = 85;
+sun.shadow.camera.top = 85;   sun.shadow.camera.bottom = -85;
+sun.shadow.camera.near = 5;   sun.shadow.camera.far = 260;
+scene.add(sun.target);   // 影カメラは注視点に追従させる（animate内）
+sun.shadow.bias = -0.0004;
+scene.add(sun);
+scene.add(new THREE.AmbientLight(0xffffff, 0.25));
+
+window.addEventListener('resize', function(){
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+
+/* ================= 運転コース（スプライン） ================= */
+var courseCurve = new THREE.CatmullRomCurve3(
+  COURSE_POINTS.map(function(p){ return new THREE.Vector3(p[0], p[1], p[2]); }),
+  true, 'centripetal');
+/* 弧長マッピングの分割数。既定200のままだと全長3.1kmに対して1分割約15mで、
+   getPointAt の弧長換算が粗く、実移動速度が0.47〜1.64倍に振れる。
+   そのためカーブに突っ込む対向編成の2両目以降の間隔・向きが乱れて
+   横向き・脱線のように見えていた（2026-12-25 実機スクリーンショット報告）。
+   12000分割で速度の振れは0.994〜1.005倍まで収まる（Node実測） */
+courseCurve.arcLengthDivisions = 12000;
+var COURSE_LEN = courseCurve.getLength();
+function wrapS(s){ return ((s % COURSE_LEN) + COURSE_LEN) % COURSE_LEN; }
+function coursePoint(s){ return courseCurve.getPointAt(wrapS(s) / COURSE_LEN); }
+function courseTangent(s){ return courseCurve.getTangentAt(wrapS(s) / COURSE_LEN); }
+/* 複線化（2026-12-25 ユーザー要望「対向車ほしい。複線で」）。
+   本線中心線から法線方向へ ±TRACK_OFF ずらした2線を使う。
+   自車は +TRACK_OFF 側、対向車は -TRACK_OFF 側を逆方向に周回する */
+var TRACK_OFF = 2.6;
+function coursePointOff(s, off){
+  var p = coursePoint(s), t = courseTangent(s);
+  var nx = -t.z, nz = t.x, nl = Math.hypot(nx, nz) || 1;
+  return new THREE.Vector3(p.x + nx / nl * off, p.y, p.z + nz / nl * off);
+}
+/* 複線の各線の実弧長テーブル。
+   車両間隔を本線中心線の弧長 s で取ると、カーブで内側線は間隔が縮み
+   外側線（対向線）は伸びる（半径63mで約±1.1m狂い、連結部が開く／重なる。
+   2026-12-25実機報告「対向列車の後ろの車両が明らかに脱線してる」の一因）。
+   車両配置は各線の実弧長 u で行い、u→s 変換してから座標を引く。 */
+var OFFSET_ARC = {};
+[TRACK_OFF, -TRACK_OFF].forEach(function(off){
+  var step = 1, n = Math.floor(COURSE_LEN / step);
+  var cum = [0], sVals = [0], prev = coursePointOff(0, off);
+  for (var i = 1; i <= n; i++){
+    var p = coursePointOff(i * step, off);
+    cum.push(cum[i - 1] + p.distanceTo(prev));
+    sVals.push(i * step);
+    prev = p;
+  }
+  // 閉じ区間（s=n*step から COURSE_LEN まで、約0.44m）も入れる。
+  // 入れないと全長がその分短くなり、継ぎ目を跨ぐ編成の車両間隔が狂う
+  var pEnd = coursePointOff(COURSE_LEN, off);
+  cum.push(cum[cum.length - 1] + pEnd.distanceTo(prev));
+  sVals.push(COURSE_LEN);
+  OFFSET_ARC[off] = { step: step, n: cum.length - 1, cum: cum, sVals: sVals,
+                      total: cum[cum.length - 1] };
+});
+function offsetArcFromS(off, s){
+  var T = OFFSET_ARC[off], ss = wrapS(s);
+  var i = Math.min(T.n - 1, Math.floor(ss / T.step));
+  var segS = T.sVals[i + 1] - T.sVals[i] || 1;
+  var fr = (ss - T.sVals[i]) / segS;
+  return T.cum[i] + (T.cum[i + 1] - T.cum[i]) * fr;
+}
+function sFromOffsetArc(off, u){
+  var T = OFFSET_ARC[off];
+  var uu = ((u % T.total) + T.total) % T.total;
+  var lo = 0, hi = T.n;
+  while (lo < hi){ var mid = (lo + hi) >> 1; if (T.cum[mid] < uu) lo = mid + 1; else hi = mid; }
+  var i = Math.max(1, lo);
+  var seg = T.cum[i] - T.cum[i - 1] || 1;
+  return wrapS(T.sVals[i - 1] +
+    (uu - T.cum[i - 1]) / seg * (T.sVals[i] - T.sVals[i - 1]));
+}
+function coursePointOffArc(off, u){ return coursePointOff(sFromOffsetArc(off, u), off); }
+/* 曲線半径と制限速度のテーブル（2m間隔）。制限は 20*sqrt(R) km/h、上限300。
+   旧係数11は厳しすぎて500系が130km/h程度しか出せなかった（2026-12-25実機報告）。
+   ゲームとして気持ちよく走れることを優先し、実物よりかなり緩い係数にする */
+var LIMIT_STEP = 2;
+var limitTable = [];
+(function(){
+  var n = Math.floor(COURSE_LEN / LIMIT_STEP);
+  var angs = [];
+  for (var i = 0; i < n; i++){
+    var t = courseTangent(i * LIMIT_STEP);
+    angs.push(Math.atan2(t.z, t.x));
+  }
+  for (var j = 0; j < n; j++){
+    var d = angs[(j + 3) % n] - angs[(j - 3 + n) % n];
+    while (d > Math.PI) d -= Math.PI * 2;
+    while (d < -Math.PI) d += Math.PI * 2;
+    var kappa = Math.abs(d) / (6 * LIMIT_STEP);
+    var R = kappa > 1e-6 ? 1 / kappa : 9999;
+    limitTable.push(Math.min(300, 20 * Math.sqrt(R)));
+  }
+  // 前後方向に平滑化（制限の急変を防ぐ）
+  for (var pass = 0; pass < 2; pass++){
+    var src = limitTable.slice();
+    for (var k = 0; k < n; k++){
+      limitTable[k] = Math.min(src[k],
+        (src[(k - 2 + n) % n] + src[(k + 2) % n]) / 2 + 12);
+    }
+  }
+})();
+function courseLimitKmh(s){
+  var i = Math.floor(wrapS(s) / LIMIT_STEP) % limitTable.length;
+  return limitTable[i];
+}
+/* 駅位置の弧長パラメータ */
+var STATION_S = (function(){
+  var best = 0, bestD = 1e18;
+  for (var s = 0; s < COURSE_LEN; s += 1){
+    var p = coursePoint(s);
+    var d = (p.x - STATION_POS.x) * (p.x - STATION_POS.x) +
+            (p.z - STATION_POS.z) * (p.z - STATION_POS.z);
+    if (d < bestD){ bestD = d; best = s; }
+  }
+  return best;
+})();
+function nearestS(x, z){
+  var best = 0, bestD = 1e18;
+  for (var s = 0; s < COURSE_LEN; s += 1){
+    var p = coursePoint(s);
+    var d = (p.x - x) * (p.x - x) + (p.z - z) * (p.z - z);
+    if (d < bestD){ bestD = d; best = s; }
+  }
+  return best;
+}
+/* 展示線路と本線をつなぐ接続区間の曲線。編成の走行経路と
+   風景配置の干渉判定で共通に使う。
+   出庫は東スロートから合流し、帰還は本線南西側で分岐して館西側を北上し、
+   展示線路の西端から東向きに入線する（通過線方式）。
+   旧方式は東側から西向きに入線していたため、編成が展示時と逆向き
+   （前端が西、yaw=180度）で戻ってきていた（2026-12-25 ユーザー指摘）。
+   西端入線なら帰還終端で前端x=14・yaw=0度と展示状態に一致する */
+var S_MERGE = nearestS(140, -72);
+var S_DIVERGE = nearestS(-132, -67);
+function leadCurvesFor(tz){
+  function V(x, y, z){ return new THREE.Vector3(x, y, z); }
+  var backPts = [coursePointOff(S_DIVERGE, TRACK_OFF), V(-108, 0, -67)];
+  if (tz > -35){
+    // 館西側（x=-94付近）を北上してから東へ折れて自線路に入る
+    backPts.push(V(-97, 0, -56),
+                 V(-94, 0, Math.max(-60, Math.min(tz - 16, 33))),
+                 V(-92, 0, tz - 7), V(-84, 0, tz - 1.5));
+  } else {
+    // 南側の線路は北上せず緩やかに北東へ寄せる
+    backPts.push(V(-96, 0, -58), V(-88, 0, tz - 2));
+  }
+  backPts.push(V(-70, 0, tz), V(-40, 0, tz), V(16, 0, tz));
+  var outCurve = new THREE.CatmullRomCurve3([
+      V(-40, 0, tz), V(14, 0, tz), V(48, 0, tz), V(80, 0, tz * 0.72),
+      V(112, 0, -52), coursePointOff(S_MERGE, TRACK_OFF)
+    ], false, 'centripetal');
+  var backCurve = new THREE.CatmullRomCurve3(backPts, false, 'centripetal');
+  // 接続区間も弧長マッピングを細かく（既定200では出庫・帰庫で速度が振れる）
+  outCurve.arcLengthDivisions = 1200;
+  backCurve.arcLengthDivisions = 1200;
+  return { out: outCurve, back: backCurve };
+}
+/* 全線路（展示線路15本＋周回本線＋接続区間15編成分）の中心線サンプル。
+   風景・建物の配置判定は本線だけでなく全線路に対して行うこと。
+   本線だけ見ていたため、東スロート上に家・木が置かれていた（2026-12-25実機報告） */
+var TRACK_SAMPLES = [];
+(function(){
+  FORMATIONS.forEach(function(v, i){
+    var tz = trackZ(i);
+    for (var x = -53; x <= 52; x += 2) TRACK_SAMPLES.push([x, tz]);
+    var leads = leadCurvesFor(tz);
+    [leads.out, leads.back].forEach(function(curve){
+      var len = curve.getLength();
+      for (var sPos = 0; sPos <= len; sPos += 2){
+        var p = curve.getPointAt(sPos / len);
+        TRACK_SAMPLES.push([p.x, p.z]);
+      }
+    });
+  });
+  for (var s = 0; s < COURSE_LEN; s += 2){
+    [TRACK_OFF, -TRACK_OFF].forEach(function(off){
+      var p = coursePointOff(s, off);
+      TRACK_SAMPLES.push([p.x, p.z]);
+    });
+  }
+})();
+function distToAnyTrack(x, z){
+  var best = 1e18;
+  for (var i = 0; i < TRACK_SAMPLES.length; i++){
+    var dx = TRACK_SAMPLES[i][0] - x, dz = TRACK_SAMPLES[i][1] - z;
+    var d = dx * dx + dz * dz;
+    if (d < best) best = d;
+  }
+  return Math.sqrt(best);
+}
+
+/* ================= 博物館空間 ================= */
+function mat(color, rough, metal, map){
+  return new THREE.MeshStandardMaterial({
+    color: color, roughness: (rough == null ? 0.9 : rough), metalness: (metal || 0),
+    map: map || null
+  });
+}
+
+/* ================= 背景マテリアル（手続き的テクスチャ） =================
+   外部ファイルなし、Canvas生成のみ（2026-12-25 ユーザー要望
+   「背景マテリアル？テクスチャ工夫してもいいのでは？」）。
+   単色だった地面・田畑・山・バラスト・館内・道路・池に質感を付け、
+   空はグラデーションのドームにする。乱数は種固定で毎回同じ絵になる。 */
+function seededRand(seed){
+  return function(){
+    seed = (seed * 1103515245 + 12345) % 2147483648;
+    return seed / 2147483648;
+  };
+}
+function canvasTexture(size, draw, repeatX, repeatY){
+  var c = document.createElement('canvas'); c.width = c.height = size;
+  draw(c.getContext('2d'), size, seededRand(size * 7919 + 13));
+  var tex = new THREE.CanvasTexture(c);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(repeatX || 1, repeatY || 1);
+  if ('colorSpace' in tex && THREE.SRGBColorSpace) tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+function speckle(g, size, rnd, colors, count, rMin, rMax, alpha){
+  for (var i = 0; i < count; i++){
+    g.fillStyle = colors[Math.floor(rnd() * colors.length)];
+    g.globalAlpha = alpha * (0.5 + rnd() * 0.5);
+    var r = rMin + rnd() * (rMax - rMin);
+    g.beginPath();
+    g.ellipse(rnd() * size, rnd() * size, r, r * (0.5 + rnd() * 0.7), rnd() * 3.14, 0, 6.29);
+    g.fill();
+  }
+  g.globalAlpha = 1;
+}
+/* 草地：色むら＋細かい斑点。地面全体に大きく繰り返す */
+var TEX_GRASS = canvasTexture(256, function(g, size, rnd){
+  g.fillStyle = '#8fae76'; g.fillRect(0, 0, size, size);
+  speckle(g, size, rnd, ['#7d9c64','#9dbb84','#86a56e','#a8c48e'], 260, 8, 30, 0.35);
+  speckle(g, size, rnd, ['#74955c','#b2cb96','#7fa068'], 2600, 0.7, 2.0, 0.5);
+}, 110, 66);
+/* 田畑3種：畝の縞＋色むら */
+function fieldTexture(base, stripe, seedOff){
+  return canvasTexture(256, function(g, size, rnd){
+    g.fillStyle = base; g.fillRect(0, 0, size, size);
+    speckle(g, size, rnd, [stripe, base], 160, 10, 34, 0.3);
+    g.fillStyle = stripe;
+    for (var y = 0; y < size; y += 16){
+      g.globalAlpha = 0.35; g.fillRect(0, y, size, 5);
+      g.globalAlpha = 0.18; g.fillRect(0, y + 8, size, 3);
+    }
+    g.globalAlpha = 1;
+    speckle(g, size, rnd, [stripe], 900, 0.7, 1.8, 0.4);
+  }, 6, 6);
+}
+var TEX_FIELDS = [
+  fieldTexture('#a9bd8a', '#8fa873'),
+  fieldTexture('#b9c48c', '#9db178'),
+  fieldTexture('#93ac74', '#7c9a5f')
+];
+/* 山：下は濃く上は淡い縦グラデーション＋岩肌の斑点（円錐UVのv方向） */
+function mountainTexture(topColor){
+  return canvasTexture(256, function(g, size, rnd){
+    var grad = g.createLinearGradient(0, 0, 0, size);
+    grad.addColorStop(0, topColor);
+    grad.addColorStop(0.55, '#7d9c68');
+    grad.addColorStop(1, '#5f7f52');
+    g.fillStyle = grad; g.fillRect(0, 0, size, size);
+    speckle(g, size, rnd, ['#6b8c5a','#8dab74','#75955f','#a9bd8a'], 700, 3, 14, 0.35);
+    // 斜面の縦筋（雨裂っぽい陰影）
+    g.strokeStyle = '#55704a';
+    for (var i = 0; i < 46; i++){
+      g.globalAlpha = 0.10 + rnd() * 0.14;
+      g.lineWidth = 1 + rnd() * 3;
+      var x = rnd() * size;
+      g.beginPath(); g.moveTo(x, rnd() * size * 0.4);
+      g.lineTo(x + (rnd() - 0.5) * 26, size); g.stroke();
+    }
+    g.globalAlpha = 1;
+  }, 3, 1);
+}
+var TEX_MOUNTAIN = mountainTexture('#a9c191');
+var TEX_MOUNTAIN_SNOW = mountainTexture('#eef3f6');
+/* バラスト：砕石の粒 */
+var TEX_BALLAST = canvasTexture(256, function(g, size, rnd){
+  g.fillStyle = '#6a7178'; g.fillRect(0, 0, size, size);
+  speckle(g, size, rnd, ['#7d848b','#596067','#8b9299','#4e545b','#767d84'], 5200, 1.2, 3.6, 0.9);
+  speckle(g, size, rnd, ['#9aa1a8','#454b52'], 900, 0.6, 1.4, 0.8);
+}, 1, 1);
+/* 館内床：明るいタイル目地＋汚れむら（色はマテリアル側で乗算） */
+var TEX_FLOOR = canvasTexture(256, function(g, size, rnd){
+  g.fillStyle = '#d7dde2'; g.fillRect(0, 0, size, size);
+  speckle(g, size, rnd, ['#c9d1d8','#e2e8ec','#ccd4da'], 300, 6, 22, 0.4);
+  g.strokeStyle = '#9aa7b1'; g.lineWidth = 2;
+  for (var i = 0; i <= size; i += 64){
+    g.beginPath(); g.moveTo(i, 0); g.lineTo(i, size); g.stroke();
+    g.beginPath(); g.moveTo(0, i); g.lineTo(size, i); g.stroke();
+  }
+}, 30, 28);
+/* 館内壁：パネルの縦目地 */
+var TEX_WALL = canvasTexture(256, function(g, size, rnd){
+  g.fillStyle = '#eef1f4'; g.fillRect(0, 0, size, size);
+  speckle(g, size, rnd, ['#e2e7eb','#f5f7f9'], 160, 8, 26, 0.4);
+  g.strokeStyle = '#b6c0c8'; g.lineWidth = 2;
+  for (var x = 0; x <= size; x += 64){
+    g.beginPath(); g.moveTo(x, 0); g.lineTo(x, size); g.stroke();
+  }
+  g.beginPath(); g.moveTo(0, size * 0.72); g.lineTo(size, size * 0.72); g.stroke();
+}, 24, 2);
+/* 道路：アスファルト＋両端の白線 */
+var TEX_ROAD = canvasTexture(256, function(g, size, rnd){
+  g.fillStyle = '#565d63'; g.fillRect(0, 0, size, size);
+  speckle(g, size, rnd, ['#4c5359','#626a70','#596168'], 3200, 0.7, 2.2, 0.7);
+  g.fillStyle = '#dfe5ea'; g.globalAlpha = 0.75;
+  g.fillRect(6, 0, 4, size); g.fillRect(size - 10, 0, 4, size);
+  g.globalAlpha = 1;
+}, 1, 24);
+/* 池：水面のさざ波 */
+var TEX_POND = canvasTexture(256, function(g, size, rnd){
+  var grad = g.createRadialGradient(size/2, size/2, 10, size/2, size/2, size/2);
+  grad.addColorStop(0, '#6fa3c4'); grad.addColorStop(1, '#4f7fa3');
+  g.fillStyle = grad; g.fillRect(0, 0, size, size);
+  g.strokeStyle = '#cfe4f2';
+  for (var i = 0; i < 90; i++){
+    g.globalAlpha = 0.10 + rnd() * 0.22;
+    g.lineWidth = 1 + rnd() * 1.6;
+    var x = rnd() * size, y = rnd() * size, r = 4 + rnd() * 16;
+    g.beginPath(); g.ellipse(x, y, r, r * 0.32, 0, 0, 6.29); g.stroke();
+  }
+  g.globalAlpha = 1;
+}, 1, 1);
+/* 枕木：木目 */
+var TEX_WOOD = canvasTexture(128, function(g, size, rnd){
+  g.fillStyle = '#55483c'; g.fillRect(0, 0, size, size);
+  for (var i = 0; i < 40; i++){
+    g.strokeStyle = rnd() < 0.5 ? '#463a30' : '#665647';
+    g.globalAlpha = 0.35 + rnd() * 0.3;
+    g.lineWidth = 1 + rnd() * 2;
+    var y = rnd() * size;
+    g.beginPath(); g.moveTo(0, y);
+    g.bezierCurveTo(size * 0.3, y + (rnd() - 0.5) * 6, size * 0.7, y + (rnd() - 0.5) * 6, size, y);
+    g.stroke();
+  }
+  g.globalAlpha = 1;
+}, 1, 1);
+/* トンネル覆い：岩肌 */
+var TEX_ROCK = canvasTexture(256, function(g, size, rnd){
+  g.fillStyle = '#5d6a5e'; g.fillRect(0, 0, size, size);
+  speckle(g, size, rnd, ['#4e5a4f','#6d7a6a','#77836f','#556354'], 1800, 2, 9, 0.55);
+  speckle(g, size, rnd, ['#87947c','#434e44'], 500, 0.8, 2.4, 0.6);
+}, 8, 2);
+/* 都会区間のビル外壁：窓格子（色違い4種。繰り返しは棟ごとに調整） */
+function facadeTexture(base, glass, frame){
+  return canvasTexture(256, function(g, size, rnd){
+    g.fillStyle = base; g.fillRect(0, 0, size, size);
+    speckle(g, size, rnd, [base, frame], 120, 8, 28, 0.22);
+    for (var y = 10; y < size - 8; y += 21){
+      for (var x = 9; x < size - 8; x += 21){
+        g.fillStyle = rnd() < 0.16 ? '#d8e8ef' : glass;
+        g.globalAlpha = 0.72 + rnd() * 0.28;
+        g.fillRect(x, y, 13, 12);
+        g.globalAlpha = 0.55;
+        g.fillStyle = '#ffffff';
+        g.fillRect(x + 1, y + 1, 5, 3);
+      }
+    }
+    g.globalAlpha = 1;
+    g.strokeStyle = frame; g.lineWidth = 2;
+    for (var gx = 0; gx <= size; gx += 21){
+      g.beginPath(); g.moveTo(gx, 0); g.lineTo(gx, size); g.stroke();
+    }
+  }, 1, 1);
+}
+var TEX_FACADES = [
+  facadeTexture('#b8c2c9', '#31566e', '#8fa0aa'),
+  facadeTexture('#d8cfc0', '#3d5d70', '#b3a68f'),
+  facadeTexture('#9fb4c2', '#24485e', '#7d95a5'),
+  facadeTexture('#c7b8ad', '#425d68', '#a28d7e')
+];
+/* 空：グラデーションドーム（上が青、地平線は白っぽく） */
+(function buildSky(){
+  var skyMat = new THREE.ShaderMaterial({
+    side: THREE.BackSide, depthWrite: false, fog: false,
+    uniforms: {
+      top: { value: new THREE.Color(0x6fa8d8) },
+      mid: { value: new THREE.Color(0xbcd6ea) },
+      bot: { value: new THREE.Color(0xeef3f6) }
+    },
+    vertexShader: 'varying vec3 vP; void main(){ vP = position;' +
+      ' gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: 'varying vec3 vP; uniform vec3 top; uniform vec3 mid; uniform vec3 bot;' +
+      ' void main(){ float h = normalize(vP).y;' +
+      ' vec3 c = h > 0.18 ? mix(mid, top, smoothstep(0.18, 0.65, h))' +
+      '                    : mix(bot, mid, smoothstep(-0.05, 0.18, h));' +
+      ' gl_FragColor = vec4(c, 1.0); }'
+  });
+  var sky = new THREE.Mesh(new THREE.SphereGeometry(2400, 32, 16), skyMat);
+  sky.position.set(0, 0, 170);
+  scene.add(sky);
+})();
+function box(w, h, d, material, x, y, z, parent){
+  var m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), material);
+  m.position.set(x, y, z);
+  m.receiveShadow = true;
+  (parent || scene).add(m);
+  return m;
+}
+
+var hallRoofGroup = null;   // 機関庫の屋根部分（タイトルでは非表示）
+(function buildHall(){
+  var cx = (HALL.xMin + HALL.xMax) / 2, cz = (HALL.zMin + HALL.zMax) / 2;
+  var w = HALL.xMax - HALL.xMin, d = HALL.zMax - HALL.zMin;
+
+  // 床（明るいコンクリート＋通路の色分け帯）
+  var floor = box(w, 0.1, d, mat(0xb9c2ca, 0.95, 0, TEX_FLOOR), cx, -0.05, cz);
+  floor.castShadow = false;
+  box(10, 0.02, d - 4, mat(0x9fb4c4, 0.95, 0, TEX_FLOOR), 21, 0.011, cz); // 入口側コンコース帯
+
+  // 壁
+  var wallMat = mat(0xe6ebef, 0.95, 0, TEX_WALL);
+  // 西壁も帰還線路15本が西端から入線する開口（上部まぐさ＋線路間の柱）
+  box(0.4, HALL.h - 5.6, d, wallMat, HALL.xMin - 0.2, 5.6 + (HALL.h - 5.6) / 2, cz);
+  for (var wz = -52.5; wz <= 52.5; wz += TRACK_SPACING){
+    box(0.4, 5.6, 0.7, wallMat, HALL.xMin - 0.2, 2.8, wz);
+  }
+  // 東壁は展示線路15本が本線へ出るスロート（上部まぐさ＋線路間の柱）
+  box(0.4, HALL.h - 5.6, d, wallMat, HALL.xMax + 0.2, 5.6 + (HALL.h - 5.6) / 2, cz);
+  for (var pz = -52.5; pz <= 52.5; pz += TRACK_SPACING){
+    box(0.4, 5.6, 0.7, wallMat, HALL.xMax + 0.2, 2.8, pz);
+  }
+  box(w, HALL.h, 0.4, wallMat, cx, HALL.h / 2, HALL.zMax + 0.2);
+  // 南壁（駅側）はホームへの出口（x=17〜27）を開ける
+  box(17 - HALL.xMin, HALL.h, 0.4, wallMat, (HALL.xMin + 17) / 2, HALL.h / 2, HALL.zMin - 0.2);
+  box(HALL.xMax - 27, HALL.h, 0.4, wallMat, (27 + HALL.xMax) / 2, HALL.h / 2, HALL.zMin - 0.2);
+  box(10, HALL.h - 4.2, 0.4, wallMat, 22, 4.2 + (HALL.h - 4.2) / 2, HALL.zMin - 0.2);
+  // 出口から駅ホームへの通路（屋外地面はコース側で生成）
+  box(8, 0.02, 14, mat(0x9fb4c4, 0.95, 0, TEX_FLOOR), 22, 0.011, HALL.zMin - 7);
+
+  // 側壁の窓帯（発光パネル）
+  var winMat = new THREE.MeshBasicMaterial({ color: 0xcfe6f7 });
+  [-1, 1].forEach(function(s){
+    var win = new THREE.Mesh(new THREE.PlaneGeometry(w - 6, 2.6), winMat);
+    win.position.set(cx, 7.2, s > 0 ? HALL.zMax - 0.01 : HALL.zMin + 0.01);
+    if (s > 0) win.rotation.y = Math.PI;
+    scene.add(win);
+    // 窓の縦桟
+    for (var x = HALL.xMin + 4; x < HALL.xMax - 2; x += 4){
+      box(0.18, 2.6, 0.06, mat(0x7d8b96, 0.7, 0.3), x, 7.2, s > 0 ? HALL.zMax - 0.05 : HALL.zMin + 0.05);
+    }
+  });
+
+  // 天井梁＋照明ストリップ（屋根部分）。タイトル画面では列車が見えるよう
+  // 非表示にし、ゲーム開始後に表示する（2026-12-25 ユーザー要望）
+  hallRoofGroup = new THREE.Group();
+  hallRoofGroup.visible = false;
+  scene.add(hallRoofGroup);
+  var beamMat = mat(0x8d99a4, 0.8, 0.2);
+  for (var bx = HALL.xMin + 4; bx <= HALL.xMax - 2; bx += 8){
+    box(0.5, 0.6, d, beamMat, bx, HALL.h - 0.3, cz, hallRoofGroup);
+  }
+  var lampMat = new THREE.MeshBasicMaterial({ color: 0xfff6e0 });
+  FORMATIONS.forEach(function(v, i){
+    var lamp = box(66, 0.08, 0.5, lampMat, -19, HALL.h - 0.65, trackZ(i), hallRoofGroup);
+    lamp.castShadow = false;
+  });
+
+  // 奥壁の館名サイン
+  var signTex = makeTextTexture('箱庭鉄道シミュレータ', 'HAKONIWA RAILWAY SIMULATOR', 1024, 256, '#17324a', '#ffffff');
+  var sign = new THREE.Mesh(new THREE.PlaneGeometry(18, 4.5),
+    new THREE.MeshBasicMaterial({ map: signTex }));
+  sign.position.set(HALL.xMax - 0.05, 7.4, 0);
+  sign.rotation.y = -Math.PI / 2;
+  scene.add(sign);
+})();
+
+function makeTextTexture(title, sub, w, h, bg, fg){
+  var c = document.createElement('canvas'); c.width = w; c.height = h;
+  var g = c.getContext('2d');
+  g.fillStyle = bg; g.fillRect(0, 0, w, h);
+  g.strokeStyle = fg; g.lineWidth = Math.max(4, h * 0.02);
+  g.strokeRect(h * 0.06, h * 0.06, w - h * 0.12, h - h * 0.12);
+  g.fillStyle = fg; g.textAlign = 'center'; g.textBaseline = 'middle';
+  function fitFont(text, size, bold){
+    var px = Math.round(size);
+    g.font = (bold ? 'bold ' : '') + px + 'px "Hiragino Kaku Gothic ProN","Yu Gothic",Meiryo,sans-serif';
+    var tw = g.measureText(text).width, maxW = w - h * 0.24;
+    if (tw > maxW){
+      px = Math.max(10, Math.floor(px * maxW / tw));
+      g.font = (bold ? 'bold ' : '') + px + 'px "Hiragino Kaku Gothic ProN","Yu Gothic",Meiryo,sans-serif';
+    }
+  }
+  fitFont(title, h * 0.34, true);
+  g.fillText(title, w / 2, h * 0.40);
+  fitFont(sub, h * 0.17, false);
+  g.globalAlpha = 0.85;
+  g.fillText(sub, w / 2, h * 0.72);
+  var tex = new THREE.CanvasTexture(c);
+  if ('colorSpace' in tex && THREE.SRGBColorSpace) tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+
+/* 展示線路（バラスト帯＋枕木＋レール） */
+(function buildTracks(){
+  var railMat = mat(0x9aa4ac, 0.35, 0.85);
+  var ballastTex = TEX_BALLAST.clone(); ballastTex.needsUpdate = true;
+  ballastTex.repeat.set(48, 2);
+  var ballastMat = mat(0xffffff, 1.0, 0, ballastTex);
+  var x0 = -53, x1 = 52, len = x1 - x0, cx = (x0 + x1) / 2;
+
+  var sleeperGeo = new THREE.BoxGeometry(0.24, 0.1, 2.4);
+  var sleeperMat = mat(0xffffff, 1.0, 0, TEX_WOOD);
+  var perTrack = Math.floor(len / 0.7);
+  var sleepers = new THREE.InstancedMesh(sleeperGeo, sleeperMat,
+    perTrack * FORMATIONS.length);
+  sleepers.receiveShadow = true;
+  var m4 = new THREE.Matrix4();
+  var idx = 0;
+
+  FORMATIONS.forEach(function(v, i){
+    var z = trackZ(i);
+    box(len, 0.07, 3.5, ballastMat, cx, 0.035, z);
+    [-1, 1].forEach(function(s){
+      var rail = box(len, 0.14, 0.07, railMat, cx, 0.07 + 0.07, z + s * v.gauge / 2);
+      rail.castShadow = false;
+    });
+    for (var k = 0; k < perTrack; k++){
+      m4.makeTranslation(x0 + 0.35 + k * 0.7, 0.1, z);
+      sleepers.setMatrixAt(idx++, m4);
+    }
+    // 車止めは置かない（西端から帰還入線する通過線のため）
+  });
+
+  sleepers.instanceMatrix.needsUpdate = true;
+  scene.add(sleepers);
+})();
+
+
+/* ================= 運転コースの線路と風景 =================
+   線路はスプラインに沿ったリボン形状（バラスト帯＋三線軌条レール）＋枕木。
+   風景・小物は都市開発シム（train_game/city_dev）の資産を転用し、
+   models/scenery/ にコピーして配置する（出典はREADME参照）。
+   ぶりVS／VRMビューワー側は武器・敵VRMのみで風景に使える物が無かったため、
+   山・池・トンネル覆い等の地形だけ簡易ジオメトリで作る。 */
+function ribbonGeometryCurve(curve, len, offset, width, yOff, step, s0, s1){
+  var pts = [];
+  var n = Math.max(2, Math.floor((s1 - s0) / step));
+  for (var i = 0; i <= n; i++){
+    var sPos = s0 + (s1 - s0) * i / n;
+    var p = curve.getPointAt(Math.max(0, Math.min(1, sPos / len)));
+    var t = curve.getTangentAt(Math.max(0, Math.min(1, sPos / len)));
+    var nx = -t.z, nz = t.x;
+    var nl = Math.hypot(nx, nz) || 1; nx /= nl; nz /= nl;
+    pts.push({
+      lx: p.x + nx * (offset - width / 2), lz: p.z + nz * (offset - width / 2),
+      rx: p.x + nx * (offset + width / 2), rz: p.z + nz * (offset + width / 2),
+      y: p.y + yOff
+    });
+  }
+  var pos = [], idx = [], uv = [];
+  pts.forEach(function(q, i){
+    pos.push(q.lx, q.y, q.lz, q.rx, q.y, q.rz);
+    var u = (s0 + (s1 - s0) * i / n) / 3;   // 3mごとにバラスト質感を繰り返す
+    uv.push(u, 0, u, 1);
+  });
+  for (var k = 0; k < n; k++){
+    var a = k * 2, b = k * 2 + 1, c = k * 2 + 2, d = k * 2 + 3;
+    idx.push(a, b, c, b, d, c);
+  }
+  var geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  geo.setIndex(idx);
+  geo.computeVertexNormals();
+  return geo;
+}
+function ribbonGeometry(offset, width, yOff, step){
+  return ribbonGeometryCurve(courseCurve, COURSE_LEN, offset, width, yOff, step, 0, COURSE_LEN);
+}
+
+/* 山の定義 [x, z, 半径, 高さ, 色]。描画と、F-35Bの衝突・弾丸/ミサイルの
+   命中判定で共通に使う（円錐として近似） */
+var MOUNTAINS = [
+  [118,32,17,13,0x86a874],[-145,10,22,18,0x7a9a68],
+  [-178,150,38,30,0x6f8f5f],[210,170,38,34,0x7a9a68],[-40,250,44,36,0x74945f],
+  [-680,-160,70,52,0x6f8f5f],[680,-160,70,56,0x7a9a68],
+  [-680,520,80,60,0x74945f],[680,520,80,64,0x6f8f5f],[0,602,64,66,0x7a9a68]
+];
+/* 建物等の命中判定用AABB（placeSceneryで登録。F-35Bの武装用） */
+var hitBoxes = [];
+
+var TUNNEL_S = nearestS(300, 420);      // 北辺直線のトンネル中心
+var BRIDGE_S = nearestS(580, 140);      // 東辺の高架橋中心
+var CROSSING_S = nearestS(-300, 420);   // 北辺の踏切
+
+(function buildCourse(){
+  // 屋外地面（Nゲージのレイアウトボード風）
+  var ground = box(1500, 0.1, 900, mat(0xffffff, 1.0, 0, TEX_GRASS), 0, -0.11, 170);
+  ground.castShadow = false;
+  // 田畑のパッチ
+  [[-120,-25,60,30,0xa9bd8a],[120,102,90,36,0xa9bd8a],[-120,102,90,36,0x86a06e],
+   [0,118,130,30,0x9db584],[-150,-102,80,30,0xb5c48f],[150,-102,80,30,0xa9bd8a],
+   [300,200,180,90,0xa9bd8a],[-320,220,170,80,0x9db584],[80,300,220,70,0xb5c48f],
+   [-80,180,140,60,0x86a06e],[420,60,120,70,0x9db584],[-430,40,110,80,0xa9bd8a]
+  ].forEach(function(f, fi){
+    var patch = box(f[2], 0.04, f[3],
+      mat(0xffffff, 1.0, 0, TEX_FIELDS[fi % TEX_FIELDS.length]), f[0], -0.045, f[1]);
+    patch.castShadow = false;
+  });
+  // 池（橋の下と内側）
+  // 池：橋の下（東辺外側）と内側
+  [[612,140,30],[-125,-28,17],[260,300,24]].forEach(function(pond){
+    var disc = new THREE.Mesh(new THREE.CircleGeometry(pond[2], 40),
+      mat(0xffffff, 0.3, 0.1, TEX_POND));
+    disc.rotation.x = -Math.PI / 2;
+    disc.position.set(pond[0], -0.02, pond[1]);
+    disc.receiveShadow = true;
+    scene.add(disc);
+  });
+  // 山（内側。トンネル覆いは別途）
+  /* 西側の山は旧位置(-112,38,r28)が帰還線路（館西側を北上）に食い込んでいた
+     （中心線まで18.4m < 半径28m、2026-12-25実機報告「山に突っ込んで出てくる」）。
+     線路から十分離れた (-145,10,r22) へ移設し、干渉ゼロを数値検証済み */
+  MOUNTAINS.forEach(function(m){
+    var cone = new THREE.Mesh(new THREE.ConeGeometry(m[2], m[3], 24),
+      mat(0xffffff, 1.0, 0, m[3] >= 52 ? TEX_MOUNTAIN_SNOW : TEX_MOUNTAIN));
+    cone.position.set(m[0], m[3] / 2 - 0.1, m[1]);
+    cone.castShadow = true; cone.receiveShadow = true;
+    scene.add(cone);
+  });
+
+  // バラスト帯とレール（三線軌条：1435mmと1067mmの両ゲージ）
+  var ballast = new THREE.Mesh(ribbonGeometry(0, 9.8, 0.03, 2), mat(0xffffff, 1.0, 0, TEX_BALLAST));
+  ballast.receiveShadow = true;
+  scene.add(ballast);
+  var railMat = mat(0xb8c0c7, 0.3, 0.9);
+  // 複線：自車線(+TRACK_OFF)と対向線(-TRACK_OFF)、各線とも三線軌条
+  [TRACK_OFF, -TRACK_OFF].forEach(function(center){
+    [1.435 / 2, -1.435 / 2, 1.067 / 2, -1.067 / 2].forEach(function(off){
+      var rail = new THREE.Mesh(ribbonGeometry(center + off, 0.08, RAIL_TOP_Y, 2), railMat);
+      scene.add(rail);
+    });
+  });
+  // 枕木（コース沿い）
+  var sleeperGeo = new THREE.BoxGeometry(0.24, 0.1, 2.5);
+  var nSleep = Math.floor(COURSE_LEN / 0.9) * 2;
+  var sleepers = new THREE.InstancedMesh(sleeperGeo, mat(0xffffff, 1.0, 0, TEX_WOOD), nSleep);
+  sleepers.receiveShadow = true;
+  var m4 = new THREE.Matrix4(), q = new THREE.Quaternion(),
+      e = new THREE.Euler(), v = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1);
+  var sleepIdx = 0;
+  for (var i = 0; i < nSleep / 2; i++){
+    var sPos = i * 0.9;
+    var t = courseTangent(sPos);
+    e.set(0, Math.atan2(-t.z, t.x), 0);
+    q.setFromEuler(e);
+    [TRACK_OFF, -TRACK_OFF].forEach(function(off){
+      var p = coursePointOff(sPos, off);
+      v.set(p.x, p.y + 0.08, p.z);
+      m4.compose(v, q, one);
+      sleepers.setMatrixAt(sleepIdx++, m4);
+    });
+  }
+  sleepers.instanceMatrix.needsUpdate = true;
+  scene.add(sleepers);
+
+  // 高架橋脚（標高1.2m以上の区間）
+  var pierMat = mat(0x9aa0a4, 0.95);
+  for (var ps = 0; ps < COURSE_LEN; ps += 24){
+    var pp = coursePoint(ps), pt = courseTangent(ps);
+    if (pp.y < 1.2) continue;
+    if (Math.abs(wrapS(ps - BRIDGE_S + COURSE_LEN / 2) - COURSE_LEN / 2) < 26) continue; // 橋区間は桁で受ける
+    var pier = box(1.4, pp.y, 9.2, pierMat, pp.x, pp.y / 2 - 0.05, pp.z);
+    pier.rotation.y = Math.atan2(-pt.z, pt.x);
+    pier.castShadow = true;
+  }
+  // 距離標（100mごと）
+  for (var ms = 0; ms < COURSE_LEN; ms += 100){
+    var mp = coursePoint(ms), mt = courseTangent(ms);
+    if (mp.z > 400 && Math.abs(mp.x) < 82) continue;  // 新箱庭駅ホーム内には置かない
+    var mx = mp.x - mt.z * 5.8, mz = mp.z + mt.x * 5.8;  // 複線の外側
+    box(0.18, 1.1, 0.18, mat(0xe8ecef, 0.8), mx, mp.y + 0.55, mz);
+    box(0.55, 0.42, 0.06, mat(0x2e6ea6, 0.7), mx, mp.y + 1.2, mz);
+  }
+  // トンネル覆い（アーチ断面をコース沿いに押し出し＋両脇と天井の盛土）
+  (function buildTunnel(){
+    var half = 36, seg = 24, archSeg = 14, R = 7.2, RH = 5.8;  // 複線＋背の高い車両(EF81等4.4m)が収まる断面
+    var pos = [], idx = [], uv = [];
+    for (var i = 0; i <= seg; i++){
+      var sPos = TUNNEL_S - half + (2 * half) * i / seg;
+      var p = coursePoint(sPos), t = courseTangent(sPos);
+      var nx = -t.z, nz = t.x, nl = Math.hypot(nx, nz) || 1; nx /= nl; nz /= nl;
+      for (var j = 0; j <= archSeg; j++){
+        var ang = Math.PI * j / archSeg;         // 0..PI（半円）
+        var off = Math.cos(ang) * R, up = Math.sin(ang) * RH;
+        pos.push(p.x + nx * off, p.y + up, p.z + nz * off);
+        uv.push(i / seg * 8, j / archSeg * 2);
+      }
+    }
+    for (var a = 0; a < seg; a++){
+      for (var b = 0; b < archSeg; b++){
+        var v0 = a * (archSeg + 1) + b, v1 = v0 + 1,
+            v2 = v0 + archSeg + 1, v3 = v2 + 1;
+        idx.push(v0, v2, v1, v1, v2, v3);
+      }
+    }
+    var geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    geo.setIndex(idx);
+    geo.computeVertexNormals();
+    var shell = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({
+      color: 0xffffff, roughness: 1.0, side: THREE.DoubleSide, map: TEX_ROCK }));
+    shell.castShadow = true; shell.receiveShadow = true;
+    scene.add(shell);
+    // 盛土（両脇＋天井、区間ごとに分割してカーブに追従）
+    var moundTex = TEX_GRASS.clone(); moundTex.needsUpdate = true;
+    moundTex.repeat.set(3, 3);
+    var moundMat = mat(0xffffff, 1.0, 0, moundTex);
+    for (var ms2 = -half; ms2 < half; ms2 += 8){
+      var sp = TUNNEL_S + ms2 + 4;
+      var mp2 = coursePoint(sp), mt2 = courseTangent(sp);
+      var yaw = Math.atan2(-mt2.z, mt2.x);
+      [-1, 1].forEach(function(side){
+        var bx = mp2.x - mt2.z * side * 10.2, bz = mp2.z + mt2.x * side * 10.2;
+        var mound = box(8.4, 7.5, 6, moundMat, bx, mp2.y + 2.6, bz);
+        mound.rotation.y = yaw;
+        mound.castShadow = true;
+      });
+      // 天井盛土の下面はレール面+6.2m（旧+4.1mは背の高い車両に当たっていた）
+      var top = box(8.4, 3.2, 15, moundMat, mp2.x, mp2.y + RH + 2.0, mp2.z);
+      top.rotation.y = yaw;
+      top.castShadow = true;
+    }
+  })();
+  // 道路（踏切を横切る南北道路と駅前道路）
+  var roadMat = mat(0xffffff, 1.0, 0, TEX_ROAD);
+  var road1 = box(7, 0.03, 220, roadMat, -300, -0.03, 420);  // 北辺踏切の南北道路
+  road1.castShadow = false;
+  var roadTexX = TEX_ROAD.clone(); roadTexX.needsUpdate = true;
+  roadTexX.center.set(0.5, 0.5); roadTexX.rotation = Math.PI / 2; roadTexX.repeat.set(24, 1);
+  var road2 = box(160, 0.03, 7, mat(0xffffff, 1.0, 0, roadTexX), -10, -0.03, -59);   // 駅前道路（東スロートと交わらない長さ）
+  road2.castShadow = false;
+})();
+
+/* 風景・小物の配置（転用資産。読み込み後に呼ぶ） */
+function placeScenery(cache){
+  function put(name, x, y, z, rotY, scale){
+    var src = cache['models/scenery/' + name + '.glb'];
+    if (!src) return null;
+    var obj = src.clone(true);
+    obj.traverse(function(o){
+      if (o.isMesh){ o.castShadow = true; o.receiveShadow = true; }
+    });
+    obj.rotation.y = rotY || 0;
+    if (scale) obj.scale.setScalar(scale);
+    obj.position.set(x, y, z);
+    scene.add(obj);
+    // 建物・駅施設はF-35Bの機銃/ミサイルの命中対象にする（木・小物は除外）
+    if (/^(bldg_|infra_station|infra_footbridge|infra_platform)/.test(name)){
+      obj.updateMatrixWorld(true);
+      var bb = new THREE.Box3().setFromObject(obj);
+      // ホーム等の基盤は壊れない。建物・駅舎・跨線橋は耐久値を持つ
+      var destructible = !/^infra_platform/.test(name);
+      var bh = Math.max(1, bb.max.y - bb.min.y);
+      var hp = /house|machiya|shrine|conbini/.test(name) ? 30
+             : /apartment|school|station/.test(name) ? 90 : 60;
+      hitBoxes.push({ name: name, box: bb, obj: obj, destructible: destructible,
+        hp: hp, maxHp: hp, dead: false, collapseT: 0, respawnAt: 0,
+        origPos: obj.position.clone(), origRotZ: obj.rotation.z, height: bh });
+    }
+    return obj;
+  }
+  function putOnCourse(name, sPos, sideOff, extraYaw, baseY){
+    var p = coursePoint(sPos), t = courseTangent(sPos);
+    var x = p.x - t.z * sideOff, z = p.z + t.x * sideOff;
+    var yaw = Math.atan2(-t.z, t.x) + (extraYaw || 0);
+    return put(name, x, baseY != null ? baseY : p.y, z, yaw);
+  }
+  var rnd = (function(seed){
+    return function(){
+      seed = (seed * 1103515245 + 12345) % 2147483648;
+      return seed / 2147483648;
+    };
+  })(20251225);
+
+  /* 箱庭駅（南辺直線、ホームは博物館側。機関庫＝駅） */
+  [-40, -20, 0, 20, 40].forEach(function(x){
+    put('infra_platform_side', x, 0, STATION_POS.z + 6.2, Math.PI);  // ホーム縁は自車線中心から2.1m
+  });
+  [-20, 0, 20].forEach(function(x){
+    put('infra_platform_roof', x, 1.1, STATION_POS.z + 6.4, 0);
+  });
+  put('infra_footbridge', 34, 0, STATION_POS.z, 0);
+  put('prop_station_sign', -8, 1.1, STATION_POS.z + 6.4, 0);
+  put('prop_bench', -14, 1.1, STATION_POS.z + 7.0, Math.PI);
+  put('prop_bench', 12, 1.1, STATION_POS.z + 7.0, Math.PI);
+  put('prop_vending_machine', 6, 1.1, STATION_POS.z + 7.4, Math.PI);
+  makeSignPlate('箱庭駅', '機関庫＝駅／本線一周', -34, STATION_POS.z + 8.2, Math.PI, 1.1);
+
+  /* 架線柱（50mごと、内側）・信号機 */
+  for (var cs = 25; cs < COURSE_LEN; cs += 50){
+    if (Math.abs(wrapS(cs - TUNNEL_S + COURSE_LEN / 2) - COURSE_LEN / 2) < 42) continue;
+    var cp = coursePoint(cs);
+    if (cp.z > 400 && Math.abs(cp.x) < 82) continue;  // 新箱庭駅は門型架線柱にする
+    putOnCourse('infra_catenary_single', cs, 5.9, Math.PI, cp.y);
+    if (cp.y > 1.2){
+      var ct = courseTangent(cs);
+      var base = box(0.5, cp.y, 0.5, mat(0x8d99a4, 0.9),
+        cp.x - ct.z * 5.9, cp.y / 2, cp.z + ct.x * 5.9);
+      base.castShadow = true;
+    }
+  }
+  [0.12, 0.37, 0.55, 0.87].forEach(function(fr){ var ss = COURSE_LEN * fr;
+    putOnCourse('infra_signal_3', ss, 5.9, 0);
+  });
+  // 分岐部（東の合流・南西の分岐）の転轍機と長い枕木プレート
+  [nearestS(140, -72), nearestS(-132, -67)].forEach(function(ss){
+    putOnCourse('infra_switch_machine', ss, 5.9, 0);
+    var sp = coursePoint(ss), st = courseTangent(ss);
+    var plate = box(9, 0.05, 9.4, mat(0x4c423a, 1.0), sp.x, sp.y + 0.045, sp.z);
+    plate.rotation.y = Math.atan2(-st.z, st.x);
+  });
+
+  /* 踏切（駅西）・トンネル坑口・橋桁 */
+  putOnCourse('infra_level_crossing', CROSSING_S, 0, 0, 0);
+  [-38, 38].forEach(function(off){
+    // 坑口は複線の各線に1つずつ
+    [TRACK_OFF, -TRACK_OFF].forEach(function(toff){
+      putOnCourse('infra_tunnel_portal', TUNNEL_S + off, toff, off < 0 ? Math.PI : 0);
+    });
+  });
+  [-20, 0, 20].forEach(function(off){
+    var bp = coursePoint(BRIDGE_S + off);
+    [TRACK_OFF, -TRACK_OFF].forEach(function(toff){
+      putOnCourse('infra_bridge_girder', BRIDGE_S + off, toff, 0, bp.y - 5.15);
+    });
+  });
+
+
+  /* 新箱庭駅と都会区間（2026-12-25 ユーザー要望
+     「コースの半分のところに、都会と駅がほしいね」
+     「ビルの谷間を、列車が進む感じ。今の所、田園地帯ばっかりなので」）。
+     箱庭駅（南辺中央）の反対側、北辺中央 x=0 / z=420 に駅を置き、
+     x=-216〜216 の約430m区間は線路両側に高層ビルを密に並べる。
+     前列ビルの線路側壁面は z=409 / 431（コース中心から11m、
+     近い側の線路中心から8.4m。車体半幅約1.7mに対して余裕あり）。 */
+  (function buildNorthCity(){
+    var cityRnd = (function(seed){
+      return function(){
+        seed = (seed * 1103515245 + 12345) % 2147483648;
+        return seed / 2147483648;
+      };
+    })(20251226);
+    var concrete = mat(0x9aa1a6, 0.98);
+    var concreteLight = mat(0xb7bdc1, 0.98);
+    var asphaltTex = TEX_ROAD.clone(); asphaltTex.needsUpdate = true;
+    asphaltTex.center.set(0.5, 0.5); asphaltTex.rotation = Math.PI / 2;
+    asphaltTex.repeat.set(42, 1);
+    var avenueMat = mat(0xffffff, 1.0, 0, asphaltTex);
+    var crossTex = TEX_ROAD.clone(); crossTex.needsUpdate = true;
+    crossTex.repeat.set(1, 8);
+    var crossMat = mat(0xffffff, 1.0, 0, crossTex);
+
+    // 都市地面（田畑パッチを覆う舗装面）と平行大通り・横断道路
+    // 横断道路は線路を跨がず、駅前広場とビル列の外側で止める。
+    [[360, 104], [480, 104]].forEach(function(g){
+      var slab = box(452, 0.04, g[1], concrete, 0, 0.01, g[0]);
+      slab.castShadow = false;
+    });
+    [384, 456].forEach(function(z){
+      var avenue = box(452, 0.05, 9, avenueMat, 0, 0.045, z);
+      avenue.castShadow = false;
+      // 歩道
+      box(452, 0.07, 2.4, concreteLight, 0, 0.055, z - 5.7).castShadow = false;
+      box(452, 0.07, 2.4, concreteLight, 0, 0.055, z + 5.7).castShadow = false;
+    });
+    [-216, 216].forEach(function(x){
+      [355, 485].forEach(function(z){
+        var cross = box(10, 0.05, 74, crossMat, x, 0.045, z);
+        cross.castShadow = false;
+      });
+    });
+
+    // 線路盛土（北辺標高3m）と駅前広場。ホーム面は標高約3.5m。
+    var embankment = box(452, 3, 15.4, concrete, 0, 1.5, 420);
+    embankment.castShadow = true;
+    [[405.15], [434.85]].forEach(function(g){
+      var plaza = box(156, 3, 14.3, concreteLight, 0, 1.5, g[0]);
+      plaza.castShadow = true;
+    });
+    // 駅前広場から地上への階段（見た目用、南北各2か所）
+    [-60, 60].forEach(function(x){
+      for (var step = 0; step < 6; step++){
+        box(8, 0.5, 0.9, concreteLight, x, 2.75 - step * 0.5, 397.4 - step * 0.9);
+        box(8, 0.5, 0.9, concreteLight, x, 2.75 - step * 0.5, 442.6 + step * 0.9);
+      }
+    });
+
+    // 高層ビル（手続きテクスチャ）。前列は線路に面し、後列ほど少し低くする。
+    var facadeCache = {};
+    function tower(x, z, w, d, h, texIdx, castShadow){
+      var repeatY = Math.max(3, Math.round(h / 5));
+      var cacheKey = (texIdx % TEX_FACADES.length) + ':' + repeatY;
+      var tex = facadeCache[cacheKey];
+      if (!tex){
+        tex = TEX_FACADES[texIdx % TEX_FACADES.length].clone();
+        tex.needsUpdate = true;
+        tex.repeat.set(Math.max(2, Math.round(w / 5)), repeatY);
+        facadeCache[cacheKey] = tex;
+      }
+      var side = mat(0xffffff, 0.82, 0.04, tex);
+      var roof = mat(0x69737b, 0.95);
+      // 欠陥修正: グループ原点をビルの足元中心に置く。以前は原点が
+      // ワールド原点で、損傷時のrotation.zがビル全体を持ち上げていた。
+      var grp = new THREE.Group();
+      grp.position.set(x, 0, z);
+      scene.add(grp);
+      var b = box(w, h, d, [side, side, roof, roof, side, side], 0, h / 2, 0, grp);
+      b.castShadow = !!castShadow;
+      // 屋上設備とパラペットで単なる箱に見えないようにする
+      var cap = box(w * 0.42, 1.6, d * 0.42, roof, w * 0.12, h + 0.8, 0, grp);
+      cap.castShadow = !!castShadow;
+      var thp = 90 + Math.round(h * 1.2);   // 高層ビル: ミサイル2〜3発／46cm砲弾2発で崩落
+      hitBoxes.push({ name: 'city_tower', box: new THREE.Box3(
+        new THREE.Vector3(x - w / 2, 0, z - d / 2),
+        new THREE.Vector3(x + w / 2, h, z + d / 2)),
+        obj: grp, destructible: true, hp: thp, maxHp: thp, dead: false,
+        collapseT: 0, respawnAt: 0, origPos: grp.position.clone(),
+        origRotZ: 0, height: h, pivotX: x, pivotZ: z });
+      return b;
+    }
+    var rows = [
+      // [中心z, 奥行き, 最小高, 最大高]
+      [400.5, 17, 30, 52], [439.5, 17, 30, 52],   // 線路前列（ビルの谷間）
+      [370.5, 18, 22, 44], [469.5, 18, 22, 44],
+      [340, 20, 17, 36], [500, 20, 17, 36]
+    ];
+    rows.forEach(function(row, ri){
+      for (var x = -192; x <= 192; x += 24){
+        // 駅舎を置く前列中央2棟分だけ空ける
+        if (ri === 0 && x === -24) continue;
+        if (ri === 1 && x === 24) continue;
+        // 既存GLBの商業・アパートを入れる場所は空ける
+        if (ri === 2 && (x === -120 || x === 120)) continue;
+        if (ri === 3 && (x === -120 || x === 120)) continue;
+        var centerBoost = Math.max(0, 12 - Math.abs(x) * 0.045);
+        var h = row[2] + cityRnd() * (row[3] - row[2]) + centerBoost;
+        tower(x, row[0], 20, row[1], h, ri + Math.round((x + 192) / 24), ri < 4);
+      }
+    });
+    // 既存風景資産を都会の低層部・駅周辺に混ぜる
+    put('bldg_apartment_low_3f', -120, 0, 370.5, 0, 1.35);
+    put('bldg_commercial_station_3f', 120, 0, 370.5, 0, 1.25);
+    put('bldg_commercial_station_3f', -120, 0, 469.5, Math.PI, 1.25);
+    put('bldg_apartment_low_3f', 120, 0, 469.5, Math.PI, 1.35);
+    put('bldg_commercial_conbini_1f', -232, 0, 370, Math.PI / 2);
+    put('bldg_commercial_conbini_1f', 232, 0, 470, -Math.PI / 2);
+    put('bldg_machiya_2f', -240, 0, 400, Math.PI / 2);
+    put('bldg_machiya_2f', 240, 0, 440, -Math.PI / 2);
+
+    // 駅ホーム（複線の外側2面、長さ120m）・屋根・跨線橋
+    [-50, -30, -10, 10, 30, 50].forEach(function(x){
+      put('infra_platform_side', x, 3, 413.8, 0);
+      put('infra_platform_side', x, 3, 426.2, Math.PI);
+    });
+    [-40, 0, 40].forEach(function(x){
+      put('infra_platform_roof', x, 4.1, 413.6, 0);
+      put('infra_platform_roof', x, 4.1, 426.4, Math.PI);
+    });
+    put('infra_footbridge', 18, 3, 420, 0);
+    // 駅舎（南北両側、前列ビルの間に組み込む）
+    put('bldg_commercial_station_3f', -24, 3, 404, 0, 1.15);
+    put('bldg_commercial_station_3f', 24, 3, 436, Math.PI, 1.15);
+    // ホーム小物
+    [-36, 6, 42].forEach(function(x){
+      put('prop_bench', x, 4.1, 412.8, 0);
+      put('prop_bench', -x, 4.1, 427.2, Math.PI);
+    });
+    put('prop_vending_machine', -6, 4.1, 412.6, 0);
+    put('prop_vending_machine', 6, 4.1, 427.4, Math.PI);
+    put('prop_station_sign', -18, 4.1, 412.8, 0);
+    put('prop_station_sign', 18, 4.1, 427.2, Math.PI);
+    makeSignPlate('新箱庭駅', 'SHIN-HAKONIWA', -36, 413.2, 0, 1.35, 3.5);
+    makeSignPlate('新箱庭駅', 'SHIN-HAKONIWA', 36, 426.8, Math.PI, 1.35, 3.5);
+    makeSignPlate('新箱庭駅', '北箱庭・都会区間', -24, 398, Math.PI, 1.6, 3);
+    makeSignPlate('新箱庭駅', '北箱庭・都会区間', 24, 442, 0, 1.6, 3);
+
+    // 門型架線柱（駅区間の単独架線柱の代わり）
+    [-60, 0, 60].forEach(function(x){
+      var postMat = mat(0x7e8b94, 0.55, 0.55);
+      [411, 429].forEach(function(z){
+        var post = box(0.45, 7.5, 0.45, postMat, x, 3 + 3.75, z);
+        post.castShadow = true;
+      });
+      var beam = box(0.45, 0.45, 18.5, postMat, x, 10.2, 420);
+      beam.castShadow = true;
+    });
+
+    // 大通りの車・街灯・街路樹
+    var carX = [-198, -162, -118, -76, -34, 18, 58, 104, 148, 196];
+    carX.forEach(function(x, i){
+      put(i % 3 === 0 ? 'prop_car_kei' : 'prop_car_sedan',
+          x, 0.05, 381.8, i % 2 ? Math.PI : 0);
+      put(i % 3 === 1 ? 'prop_car_kei' : 'prop_car_sedan',
+          -x, 0.05, 458.2, i % 2 ? 0 : Math.PI);
+    });
+    for (var lx = -216; lx <= 216; lx += 24){
+      put('prop_streetlight', lx, 0, 389.2, Math.PI);
+      put('prop_streetlight', lx, 0, 450.8, 0);
+      if (Math.abs(lx) > 84){
+        put('prop_tree_broadleaf', lx + 8, 0, 390.5, cityRnd() * Math.PI * 2, 0.8);
+        put('prop_tree_broadleaf', lx + 8, 0, 449.5, cityRnd() * Math.PI * 2, 0.8);
+      }
+    }
+    [-216, 216].forEach(function(x){
+      put('prop_car_sedan', x - 2.2, 0.05, 352, Math.PI / 2);
+      put('prop_car_kei', x + 2.2, 0.05, 488, -Math.PI / 2);
+      put('prop_utility_pole', x + 7, 0, 392, 0);
+      put('prop_utility_pole', x - 7, 0, 448, 0);
+    });
+  })();
+
+  /* 町並み（コース内側、博物館とスロートを避ける。建物正面は+Z） */
+  var houses = ['bldg_house_kawara_2f','bldg_house_wood_2f','bldg_house_modern_2f',
+                'bldg_house_hiraya_1f','bldg_machiya_2f'];
+  function inHall(x, z, pad){
+    return x > HALL.xMin - pad && x < HALL.xMax + pad &&
+           z > HALL.zMin - pad && z < HALL.zMax + pad;
+  }
+  var placed = 0, guard = 0;
+  while (placed < 34 && guard++ < 900){
+    var hx = -175 + rnd() * 350, hz = -58 + rnd() * 118;
+    if (distToAnyTrack(hx, hz) < 17) continue;  // 全線路から中心17m以上
+    if (inHall(hx, hz, 10)) continue;
+    if (Math.hypot(hx - 110, hz - 38) < 30) continue;   // 山
+    if (Math.hypot(hx + 145, hz - 10) < 30) continue;
+    if (Math.hypot(hx + 125, hz + 28) < 22) continue;   // 池
+    put(houses[placed % houses.length], hx, 0, hz, Math.floor(rnd() * 4) * Math.PI / 2);
+    placed++;
+  }
+  put('bldg_commercial_conbini_1f', -78, 0, -60, Math.PI);
+  put('bldg_apartment_low_3f', -135, 0, -45, Math.PI);  // 帰還線路（館西側）から離す
+  put('bldg_commercial_station_3f', 98, 0, 48, -Math.PI / 2);
+  put('bldg_school_3f', -132, 0, 42, Math.PI / 2);
+  put('bldg_shrine_1f', -150, 0, 86, Math.PI);
+
+  /* 木・電柱・街灯・車 */
+  var trees = 0; guard = 0;
+  while (trees < 320 && guard++ < 4200){
+    var tx = -640 + rnd() * 1280, tz = -130 + rnd() * 620;
+    if (distToAnyTrack(tx, tz) < 8) continue;  // 全線路から中心8m以上
+    if (inHall(tx, tz, 5)) continue;
+    if (Math.hypot(tx + 220, tz + 155) < 18) continue;  // F-35B特別展示広場（離着陸の空き地も確保）
+    if (tz > -76 && tz < -58 && tx > -60 && tx < 60) continue;  // 駅ホーム
+    if (tx > -232 && tx < 232 && tz > 306 && tz < 534) continue;  // 新箱庭駅・都会区間
+    put(trees % 3 === 0 ? 'prop_tree_pine' : 'prop_tree_broadleaf',
+        tx, 0, tz, rnd() * Math.PI * 2, 0.85 + rnd() * 0.7);
+    trees++;
+  }
+  for (var px = -70; px <= 70; px += 20){
+    put('prop_utility_pole', px, 0, -59.5, 0);
+    put('prop_streetlight', px + 10, 0, -62.8, Math.PI);
+  }
+  put('prop_car_sedan', -30, 0, -60.5, 0);
+  put('prop_car_kei', 48, 0, -60.8, Math.PI);
+  put('prop_car_sedan', 1.8, 0, 111, Math.PI / 2);  // 館北側拡張（京阪コーナー増設）に伴い北へ移設
+
+}
+
+/* 説明板（3D板＋Canvasテクスチャ、両面） */
+function makeSignPlate(title, sub, x, z, rotY, scale, baseY){
+  var s = scale || 1;
+  var group = new THREE.Group();
+  group.position.set(x, baseY || 0, z);
+  group.rotation.y = rotY;
+  var tex = makeTextTexture(title, sub, 640, 320, '#f4f7fa', '#17324a');
+  var plateMat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.6 });
+  [0, Math.PI].forEach(function(ry){
+    var plate = new THREE.Mesh(new THREE.PlaneGeometry(1.9 * s, 0.95 * s), plateMat);
+    plate.position.y = 1.05 * s;
+    plate.rotation.y = ry;
+    plate.castShadow = true;
+    group.add(plate);
+  });
+  var frame = new THREE.Mesh(new THREE.BoxGeometry(1.98 * s, 1.03 * s, 0.05),
+    mat(0x33506a, 0.6, 0.3));
+  frame.position.y = 1.05 * s;
+  frame.castShadow = true;
+  group.add(frame);
+  [-0.7, 0.7].forEach(function(off){
+    var leg = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.62 * s, 10),
+      mat(0x5a6a76, 0.5, 0.6));
+    leg.position.set(off * s, 0.31 * s, 0);
+    leg.castShadow = true;
+    group.add(leg);
+  });
+  scene.add(group);
+  return group;
+}
+FORMATIONS.forEach(function(v, i){
+  // 編成前端の先、入口側を向いて立てる。説明板は車両名＋短い一文
+  var info = vehicleInfo(v.name);
+  makeSignPlate(v.name, info ? info.plate : v.sub, FRONT_X + 2.2, trackZ(i) + TRACK_SPACING / 2, Math.PI / 2, 1);  // 線路間（中心線上に置くと出発時に編成が貫通する）
+});
+// 運転レーン出口の案内板
+makeSignPlate('運転コース', '編成に近づいて E で乗り込み', 13, HALL.zMin + 1.8, Math.PI, 1.1);
+
+/* 特別展示 F-35B の展示台（箱庭駅の後方＝南西側の屋外広場）。
+   旧位置(70,-95)は機関庫を出た瞬間に見えてしまったため、駅後方の
+   南西へ移設。機関庫南出口(22,-67)から約258m、本線中心線(z=-72)
+   から83m離れ、出庫して東へ向かう列車からは背後になる。一周して
+   西側から戻る頃に気付く位置。歩行・STOVL離着陸の空き地も確保。 */
+var F35_POS = { x: -220, z: -155 };
+(function buildF35Stage(){
+  var disc = new THREE.Mesh(new THREE.CylinderGeometry(8.6, 8.9, 0.35, 48),
+    mat(0x87919b, 0.9));
+  disc.position.set(F35_POS.x, 0.175, F35_POS.z);
+  disc.receiveShadow = true; disc.castShadow = true;
+  scene.add(disc);
+  var rim = new THREE.Mesh(new THREE.TorusGeometry(8.6, 0.06, 8, 64),
+    mat(0x2e6ea6, 0.5, 0.4));
+  rim.rotation.x = Math.PI / 2;
+  rim.position.set(F35_POS.x, 0.36, F35_POS.z);
+  scene.add(rim);
+  makeSignPlate('特別展示 F-35B', '近づいて E で乗り込み・飛行可', F35_POS.x, F35_POS.z - 11, 0, 1.25);
+})();
+
+/* ================= 編成読み込み ================= */
+var colliders = [];   // {minX,maxX,minZ,maxZ,disabled}
+var loader = new THREE.GLTFLoader();
+var uniqueFiles = {};
+FORMATIONS.forEach(function(f){
+  f.cars.forEach(function(c){ uniqueFiles[c.file] = true; });
+});
+var totalToLoad = Object.keys(uniqueFiles).length + SCENERY_FILES.length + 2;  // 車両GLB + 風景 + F-35B + VRM
+var loadedCount = 0;
+function progress(label){
+  loadedCount++;
+  loadmsg.textContent = label + '（' + loadedCount + ' / ' + totalToLoad + '）';
+  bar.style.width = Math.round(loadedCount / totalToLoad * 100) + '%';
+  if (loadedCount >= totalToLoad){
+    document.getElementById('loading').classList.add('hide');
+    var sb = document.getElementById('startBtn');
+    sb.disabled = false;
+    sb.textContent = 'スタート';
+  }
+}
+function placeByBBox(obj, frontX, baseY, centerZ){
+  obj.updateMatrixWorld(true);
+  var bb = new THREE.Box3().setFromObject(obj);
+  obj.position.x += frontX - bb.max.x;
+  obj.position.y += baseY - bb.min.y;
+  obj.position.z += centerZ - (bb.min.z + bb.max.z) / 2;
+  obj.updateMatrixWorld(true);
+  return new THREE.Box3().setFromObject(obj);
+}
+function addCollider(bb, pad){
+  var c = {
+    minX: bb.min.x - pad, maxX: bb.max.x + pad,
+    minZ: bb.min.z - pad, maxZ: bb.max.z + pad,
+    disabled: false
+  };
+  colliders.push(c);
+  return c;
+}
+
+/* 同一GLBは1回だけ読み込み、編成ごとに複製して使う */
+var modelCache = {};
+function loadModel(file){
+  if (!modelCache[file]){
+    modelCache[file] = new Promise(function(resolve, reject){
+      loader.load(file, function(gltf){
+        progress(file.split('/').pop() + ' 読み込み完了');
+        resolve(gltf.scene);
+      }, undefined, function(err){
+        progress(file.split('/').pop() + ' 失敗');
+        reject(err);
+      });
+    });
+  }
+  return modelCache[file];
+}
+
+FORMATIONS.forEach(function(f, i){
+  f.index = i;
+  f.trackZ = trackZ(i);
+  f.ready = false;
+  f.length = 0;
+  f.group = new THREE.Group();
+  f.group.position.set(FRONT_X, RAIL_TOP_Y, f.trackZ);
+  scene.add(f.group);
+  Promise.all(f.cars.map(function(c){ return loadModel(c.file); }))
+    .then(function(scenes){
+      var cursor = 0;   // 編成ローカル座標：前端=0、後方へ -X
+      f.carsObj = [];
+      scenes.forEach(function(src, ci){
+        // 車両ホルダー：原点=車体中心・レール面、正面+X（運転時にコースへ配置）
+        var holder = new THREE.Group();
+        var car = src.clone(true);
+        car.traverse(function(o){
+          if (o.isMesh){ o.castShadow = true; o.receiveShadow = true; }
+        });
+        // 車体中心・底面をホルダー原点に合わせる。BBoxは親（group/holder）に
+        // ぶら下げる前のローカル座標で測ること。ぶら下げた後だと親の
+        // matrixWorld が未更新で、補正量に group の位置が混入して
+        // 車両が trackZ の2倍の位置等へ飛ぶ（2026-12-25 実機報告の不具合）
+        var bb = new THREE.Box3().setFromObject(car);
+        var len = bb.max.x - bb.min.x;
+        car.position.set(-(bb.min.x + bb.max.x) / 2, -bb.min.y,
+                         -(bb.min.z + bb.max.z) / 2);
+        holder.add(car);
+        f.group.add(holder);
+        holder.position.set(cursor - len / 2, 0, 0);
+        setCarYaw(holder, 0, f.cars[ci].flip);   // 展示：前端は東(+X)、後尾車は前後逆転
+        f.carsObj.push({
+          holder: holder, flip: f.cars[ci].flip, gun: !!f.cars[ci].gun, len: len,
+          centerOffset: -(cursor - len / 2),   // 編成前端から車体中心までの距離
+          exPos: holder.position.clone(), exRotY: holder.rotation.y
+        });
+        cursor -= len + 0.6;
+      });
+      f.length = -cursor - 0.6;
+      f.collider = addCollider(new THREE.Box3(
+        new THREE.Vector3(FRONT_X - f.length, 0, f.trackZ - 1.7),
+        new THREE.Vector3(FRONT_X, 4, f.trackZ + 1.7)), 0.35);
+      buildRoute(f);
+      f.ready = true;
+    })
+    .catch(function(err){
+      showError(f.name + ' の読み込みに失敗: ' + (err && err.message ? err.message : err));
+    });
+});
+
+/* 風景・小物とヤード留置客車の読み込み・配置 */
+Promise.all(SCENERY_FILES.map(function(file){
+    return loadModel(file).then(function(scene){ return [file, scene]; })
+      .catch(function(){ return [file, null]; });
+  }))
+  .then(function(entries){
+    var cache = {};
+    entries.forEach(function(en){ if (en[1]) cache[en[0]] = en[1]; });
+    placeScenery(cache);
+  });
+/* F-35Bは飛行モードでそのまま操縦する。原点=機体中心の真下（地面）、
+   機首+X・上+Y・右翼+Z のグループにまとめ、姿勢は基底ベクトルで与える */
+var f35Group = new THREE.Group();
+f35Group.position.set(F35_POS.x, 0, F35_POS.z);
+scene.add(f35Group);
+var f35Ready = false, f35Collider = null, f35Size = { len:15.7, wid:10.7, h:4.4 };
+var afterburner = null;
+loader.load('models/f35.glb', function(gltf){
+  var obj = gltf.scene;
+  obj.rotation.y = 0;   // 機首は東（+X）向き
+  obj.traverse(function(o){ if (o.isMesh){ o.castShadow = true; o.receiveShadow = true; } });
+  // BBoxは親にぶら下げる前のローカル座標で測る（編成配置の不具合と同じ罠）
+  var bb = new THREE.Box3().setFromObject(obj);
+  f35Size = { len: bb.max.x - bb.min.x, wid: bb.max.z - bb.min.z, h: bb.max.y - bb.min.y };
+  obj.position.set(-(bb.min.x + bb.max.x) / 2, 0.35 - bb.min.y,
+                   -(bb.min.z + bb.max.z) / 2);
+  f35Group.add(obj);
+  // アフターバーナー（スロットルで伸びる半透明の炎。機尾 -X へ噴く）
+  afterburner = new THREE.Mesh(
+    new THREE.ConeGeometry(0.85, 6, 18, 1, true),
+    new THREE.MeshBasicMaterial({ color: 0x66c7ff, transparent: true, opacity: 0.0,
+      blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+  afterburner.rotation.z = Math.PI / 2;   // 円錐の頂点を -X（後方）へ
+  afterburner.position.set(-f35Size.len / 2 - 2.6, 0.35 + f35Size.h * 0.42, 0);
+  f35Group.add(afterburner);
+  f35Group.updateMatrixWorld(true);
+  f35Collider = addCollider(new THREE.Box3().setFromObject(f35Group), 0.4);
+  f35Ready = true;
+  progress('特別展示 展示完了');
+}, undefined, function(err){
+  showError('特別展示の読み込みに失敗: ' + (err && err.message ? err.message : err));
+  progress('特別展示 失敗');
+});
+
+/* ================= デフォルトVRMモデル =================
+   既存VRMビューワーの作法を転用：
+   GLBのJSONからVRMC_vrm.humanoid.humanBonesを引き、
+   各ボーンのレスト回転にオイラー角オフセットを掛けてポーズを作る。
+   ただしオフセットの軸はボーンのローカル軸ではなく、旧デフォルトモデル
+   （ビューワー）のボーン軸を正準としてキャラ空間で解釈し、各モデルの
+   レスト姿勢（rest world回転）で変換してから掛ける。モデルごとに
+   ボーンの初期回転・ローカル軸が違っても（例：ラベンダーぶりv4は
+   脚・体幹・頭・骨盤の軸が旧モデルと異なる）、同じモーション数値で
+   同じ向きに曲がるようにするため（2026-12-25 歩き方異常の修正）。
+   歩行・走行の数値はビューワーの basic モーション（歩く・改／走る・改）由来。 */
+var charGroup = new THREE.Group();
+charGroup.position.set(SPAWN.x, 0, SPAWN.z);
+scene.add(charGroup);
+var bones = {};        // name -> {obj, rest, restPos}
+var DRIVEN = ['hips','spine','chest','neck','head',
+  'leftUpperArm','rightUpperArm','leftLowerArm','rightLowerArm',
+  'leftUpperLeg','rightUpperLeg','leftLowerLeg','rightLowerLeg',
+  'leftFoot','rightFoot'];
+var charReady = false;
+
+function parseGlbJson(buf){
+  var dv = new DataView(buf);
+  var len = dv.getUint32(12, true);
+  var bytes = new Uint8Array(buf, 20, len);
+  return JSON.parse(new TextDecoder('utf-8').decode(bytes));
+}
+/* VRM差し替え（2026-12-25 ユーザー要望「VRMモデルも自由に自分のモデル
+   読み込めるように」）。デフォルト／ユーザー持ち込みとも同じ経路で読み、
+   humanoidボーン名ベースで駆動するので歩行・走行モーションはそのまま効く。
+   身長はデフォルトモデルに合わせて正規化し、足元を地面に合わせる。
+   読み込みに失敗したらデフォルトモデルに戻してエラーを表示する。 */
+var charInner = null;        // 現在表示中のモデル（ラッパーGroup）
+var defaultChar = null;      // デフォルトモデル {wrapper, bones}（復帰用に保持）
+var defaultHeight = 1.6;     // 身長正規化の基準（デフォルト読み込み時に実測）
+function disposeChar(wrapper){
+  wrapper.traverse(function(o){
+    if (o.geometry) o.geometry.dispose();
+    if (o.material){
+      (Array.isArray(o.material) ? o.material : [o.material]).forEach(function(m){
+        if (m.map) m.map.dispose();
+        m.dispose();
+      });
+    }
+  });
+}
+/* 正準ボーン軸：旧デフォルトモデル／VRMビューワーのレスト姿勢での
+   ボーンローカル軸（キャラ空間：+X=左、+Y=上、+Z=正面）。
+   モーションのオイラー角はこの軸で書かれている。 */
+function canonicalBoneQuat(name){
+  var x, y, z;
+  if (/^left(UpperArm|LowerArm|Hand)$/.test(name)){
+    x = new THREE.Vector3(0, 0, 1); y = new THREE.Vector3(1, 0, 0); z = new THREE.Vector3(0, 1, 0);
+  } else if (/^right(UpperArm|LowerArm|Hand)$/.test(name)){
+    x = new THREE.Vector3(0, 0, -1); y = new THREE.Vector3(-1, 0, 0); z = new THREE.Vector3(0, 1, 0);
+  } else if (/(UpperLeg|LowerLeg|Foot|Toes)$/.test(name)){
+    x = new THREE.Vector3(1, 0, 0); y = new THREE.Vector3(0, -1, 0); z = new THREE.Vector3(0, 0, -1);
+  } else {
+    return new THREE.Quaternion();   // hips/spine/chest/neck/head 等は恒等
+  }
+  return new THREE.Quaternion().setFromRotationMatrix(
+    new THREE.Matrix4().makeBasis(x, y, z));
+}
+function buildCharFromBuffer(buf, isDefault){
+  return new Promise(function(resolve, reject){
+    var glbJson = null;
+    try { glbJson = parseGlbJson(buf); } catch (e) {}
+    var vrm1 = glbJson && glbJson.extensions && glbJson.extensions.VRMC_vrm;
+    var vrm0 = !vrm1 && glbJson && glbJson.extensions && glbJson.extensions.VRM;
+    if (!vrm1 && !vrm0){
+      reject(new Error('VRM形式ではありません（VRMC_vrm / VRM 拡張が見つかりません）'));
+      return;
+    }
+    loader.parse(buf, '', function(gltf){
+      try {
+        var inner = gltf.scene;
+        if (vrm0) inner.rotation.y = Math.PI;   // VRM 0.x は正面が逆
+        inner.traverse(function(o){
+          if (o.isMesh){ o.castShadow = true; o.frustumCulled = false; }
+        });
+        var nodes = (glbJson && glbJson.nodes) || [];
+        function sanitize(nm){ return nm.replace(/\s+/g, '_').replace(/\./g, ''); }
+        var bySanitized = {};
+        inner.traverse(function(o){ if (o.name) bySanitized[sanitize(o.name)] = o; });
+        function findObj(glbName){
+          return inner.getObjectByName(glbName) || bySanitized[sanitize(glbName)] || null;
+        }
+        var newBones = {};
+        function registerBone(name, nodeIdx){
+          var nm = nodes[nodeIdx] && nodes[nodeIdx].name;
+          var obj = nm ? findObj(nm) : null;
+          if (!obj) return;
+          newBones[name] = { obj: obj, rest: obj.quaternion.clone(),
+                             restPos: obj.position.clone() };
+        }
+        if (vrm1 && vrm1.humanoid && vrm1.humanoid.humanBones){
+          Object.keys(vrm1.humanoid.humanBones).forEach(function(name){
+            registerBone(name, vrm1.humanoid.humanBones[name].node);
+          });
+        } else if (vrm0 && vrm0.humanoid && Array.isArray(vrm0.humanoid.humanBones)){
+          vrm0.humanoid.humanBones.forEach(function(hb){
+            if (hb && hb.bone && hb.node != null) registerBone(hb.bone, hb.node);
+          });
+        }
+        var core = ['hips','head','leftUpperArm','rightUpperArm',
+                    'leftUpperLeg','rightUpperLeg'];
+        var missing = core.filter(function(n){ return !newBones[n]; });
+        if (missing.length){
+          reject(new Error('humanoidボーンが不足しています（' + missing.join(', ') + '）'));
+          return;
+        }
+        /* レスト姿勢のワールド回転を記録し、モーション軸変換に使う。
+           inner の回転（VRM 0.x の正面反転）込みのキャラ空間で測る。 */
+        inner.updateMatrixWorld(true);
+        Object.keys(newBones).forEach(function(name){
+          var b = newBones[name];
+          b.restWorld = b.obj.getWorldQuaternion(new THREE.Quaternion());
+          b.restWorldInv = b.restWorld.clone().invert();
+          b.canon = canonicalBoneQuat(name);
+          b.canonInv = b.canon.clone().invert();
+          b.parentWorldInv = b.obj.parent
+            ? b.obj.parent.getWorldQuaternion(new THREE.Quaternion()).invert()
+            : new THREE.Quaternion();
+        });
+        var wrapper = new THREE.Group();
+        wrapper.add(inner);
+        wrapper.updateMatrixWorld(true);
+        var bb = new THREE.Box3().setFromObject(wrapper);
+        var height = bb.max.y - bb.min.y;
+        if (!(height > 0.1)) { reject(new Error('モデルの大きさが測れません')); return; }
+        if (isDefault) defaultHeight = height;
+        var scale = Math.max(0.3, Math.min(3, defaultHeight / height));
+        wrapper.scale.setScalar(scale);
+        wrapper.position.y = -bb.min.y * scale;   // 足元を地面に合わせる
+        resolve({ wrapper: wrapper, bones: newBones });
+      } catch (e) { reject(e); }
+    }, function(err){ reject(err || new Error('解析に失敗しました')); });
+  });
+}
+function installChar(built){
+  if (charInner && charInner !== built.wrapper){
+    charGroup.remove(charInner);
+    if (!defaultChar || charInner !== defaultChar.wrapper) disposeChar(charInner);
+  }
+  charInner = built.wrapper;
+  bones = built.bones;
+  charGroup.add(charInner);
+  charReady = true;
+  resetPose();
+}
+function restoreDefaultChar(){
+  if (defaultChar && charInner !== defaultChar.wrapper) installChar(defaultChar);
+}
+function showNotice(msg){
+  errbox.style.display = 'block';
+  errbox.style.background = 'rgba(238,248,240,.94)';
+  errbox.style.borderColor = '#9fc7a8';
+  errbox.style.color = '#1d5c2e';
+  errbox.textContent = msg;
+  if (errTimer) clearTimeout(errTimer);
+  errTimer = setTimeout(function(){ errbox.style.display = 'none'; }, 5000);
+}
+function loadUserVrm(file){
+  if (!file) return;
+  if (!/\.vrm$/i.test(file.name)){
+    showError('VRMの読み込みに失敗しました（.vrm ファイルを選んでください）');
+    restoreDefaultChar();
+    return;
+  }
+  if (file.size > 120 * 1024 * 1024){
+    showError('VRMの読み込みに失敗しました（ファイルが大きすぎます）');
+    restoreDefaultChar();
+    return;
+  }
+  file.arrayBuffer()
+    .then(function(buf){ return buildCharFromBuffer(buf, false); })
+    .then(function(built){
+      installChar(built);
+      showNotice('VRMモデルを差し替えました: ' + file.name);
+    })
+    .catch(function(e){
+      restoreDefaultChar();
+      showError('VRMの読み込みに失敗しました（デフォルトモデルに戻しました）: ' +
+        (e && e.message ? e.message : e));
+    });
+}
+(function wireVrmSwap(){
+  var btn = document.getElementById('vrmBtn');
+  var input = document.getElementById('vrmFile');
+  var overlay = document.getElementById('dropOverlay');
+  btn.addEventListener('click', function(){ input.click(); });
+  input.addEventListener('change', function(){
+    if (input.files && input.files[0]) loadUserVrm(input.files[0]);
+    input.value = '';
+  });
+  var dragDepth = 0;
+  window.addEventListener('dragenter', function(e){
+    e.preventDefault(); dragDepth++; overlay.classList.add('show');
+  });
+  window.addEventListener('dragover', function(e){ e.preventDefault(); });
+  window.addEventListener('dragleave', function(e){
+    e.preventDefault();
+    if (--dragDepth <= 0){ dragDepth = 0; overlay.classList.remove('show'); }
+  });
+  window.addEventListener('drop', function(e){
+    e.preventDefault(); dragDepth = 0; overlay.classList.remove('show');
+    var f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+    if (f) loadUserVrm(f);
+  });
+})();
+
+fetch('models/lavender_buri_v4.vrm')
+  .then(function(res){
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    return res.arrayBuffer();
+  })
+  .then(function(buf){ return buildCharFromBuffer(buf, true); })
+  .then(function(built){
+    defaultChar = built;
+    installChar(built);
+    progress('案内モデル登場');
+  })
+  .catch(function(e){
+    showError('VRMの取得に失敗: ' + (e && e.message ? e.message : e) +
+      '（file:// では開けません。ローカルサーバー経由で開いてください）');
+    progress('VRM 失敗');
+  });
+
+var _e = new THREE.Euler(), _q = new THREE.Quaternion(),
+    _q2 = new THREE.Quaternion(), _q3 = new THREE.Quaternion(),
+    _v = new THREE.Vector3();
+function setBone(name, xDeg, yDeg, zDeg, w){
+  var b = bones[name]; if (!b) return;
+  _e.set(xDeg * D2R, yDeg * D2R, zDeg * D2R);
+  _q.setFromEuler(_e);
+  /* オフセットを正準軸→キャラ空間の回転に直し（D = C q C^-1）、
+     このモデルのレスト姿勢でボーンローカルへ変換してから掛ける
+     （q' = A^-1 D A、A=レストのワールド回転）。
+     親ボーンの動きは従来どおり子へ伝播する。 */
+  _q2.copy(b.canon).multiply(_q).multiply(b.canonInv);
+  _q3.copy(b.restWorldInv).multiply(_q2).multiply(b.restWorld);
+  var target = b.rest.clone().multiply(_q3);
+  if (w >= 1) b.obj.quaternion.copy(target);
+  else b.obj.quaternion.slerp(target, w);
+}
+/* hips位置オフセットはキャラ空間（+X=左、+Y=上、+Z=正面）で指定し、
+   親ボーン空間の向きに変換して加える（親の初期回転が違うモデル対策） */
+function hipOffset(dx, dy, dz){
+  var b = bones.hips; if (!b) return;
+  _v.set(dx, dy, dz).applyQuaternion(b.parentWorldInv);
+  b.obj.position.add(_v);
+}
+function resetPose(){
+  DRIVEN.forEach(function(name){
+    var b = bones[name]; if (!b) return;
+    b.obj.quaternion.copy(b.rest);
+    if (name === 'hips') b.obj.position.copy(b.restPos);
+  });
+}
+function idlePose(t){
+  var br = Math.sin(t * 1.7) * 1.2;
+  setBone('leftUpperArm', -68 + br * 0.4, 0, 5, 1);
+  setBone('rightUpperArm', -68 + br * 0.4, 0, -5, 1);
+  setBone('leftLowerArm', 0, 0, -10, 1);
+  setBone('rightLowerArm', 0, 0, 10, 1);
+  setBone('leftLowerLeg', 2, 0, 0, 1);
+  setBone('rightLowerLeg', 2, 0, 0, 1);
+  setBone('chest', br * 0.5, 0, 0, 1);
+  hipOffset(0, Math.sin(t * 1.7) * 0.0035, 0);
+}
+/* 歩行（ビューワー basic.js 'walk_gait'＝歩く・改 の数値を転用、2026-12-25 改をデフォルト化） */
+function walkPose(ph, w){
+  var s = Math.sin(ph), cs = Math.cos(ph);
+  var legL = -26 * s, legR = 26 * s;
+  function knee(p){
+    return 5
+      + 58 * Math.pow(Math.max(0, Math.cos(p)), 1.8)
+      + 11 * Math.pow(Math.max(0, Math.cos(p - 2.12)), 8.0);
+  }
+  setBone('leftUpperLeg', legL, 0, 0, w);
+  setBone('rightUpperLeg', legR, 0, 0, w);
+  setBone('leftLowerLeg', knee(ph), 0, 0, w);
+  setBone('rightLowerLeg', knee(ph + Math.PI), 0, 0, w);
+  setBone('leftFoot', -legL * 0.45 + 12 * Math.max(0, -s) - 4 * Math.max(0, cs), 0, 0, w);
+  setBone('rightFoot', -legR * 0.45 + 12 * Math.max(0, s) - 4 * Math.max(0, -cs), 0, 0, w);
+  setBone('leftUpperArm', -68, 0, 13 * s, w);
+  setBone('rightUpperArm', -68, 0, 13 * s, w);
+  setBone('leftLowerArm', 0, 0, -(13 + 5 * s), w);
+  setBone('rightLowerArm', 0, 0, 13 - 5 * s, w);
+  var thoraxYaw = 4.3 * s;
+  setBone('spine', 4.5, thoraxYaw * 0.4, 0, w);
+  setBone('chest', 3, thoraxYaw * 0.6, 0, w);
+  setBone('neck', -3, 2 * s, 0, w);
+  setBone('head', -4, 2.5 * s, 0, w);
+  var tiltDelay = (1 / 30) * (Math.PI * 2 / 1.15);
+  setBone('hips', 0, -4.7 * s, 3.4 * Math.sin(ph - tiltDelay), w);
+  hipOffset(0.01645 * s * w, (-0.004 + 0.001 * Math.cos(2 * ph)) * w, 0);
+}
+/* 走行（ビューワー basic.js 'run_gait'＝走る・改 の数値を転用、2026-12-25 改をデフォルト化） */
+function runPose(ph, w){
+  var s = Math.sin(ph), cs = Math.cos(ph);
+  var legL = -38 * s, legR = 38 * s;
+  function runKnee(phase){
+    var t = ((phase % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
+    var q = Math.PI * 0.5;
+    if (t < q) return 19 + 26 * Math.sin(t);
+    if (t < Math.PI) return 19 + 26 * Math.cos(t - q);
+    return 19 + 80 * Math.pow(Math.sin(t - Math.PI), 1.3);
+  }
+  setBone('leftUpperLeg', legL, 0, 0, w);
+  setBone('rightUpperLeg', legR, 0, 0, w);
+  setBone('leftLowerLeg', runKnee(ph - 0.42), 0, 0, w);
+  setBone('rightLowerLeg', runKnee(ph + Math.PI - 0.42), 0, 0, w);
+  setBone('leftFoot', -legL * 0.4 + 16 * Math.max(0, -s) - 6 * Math.max(0, cs), 0, 0, w);
+  setBone('rightFoot', -legR * 0.4 + 16 * Math.max(0, s) - 6 * Math.max(0, -cs), 0, 0, w);
+  /* 腕は素手の走行フォーム（左右対称振り＋肘約70°）。旧runの右腕は武器保持姿勢だったため差し替え（2026-12-25） */
+  setBone('leftUpperArm', -66 + 6 * cs, 0, 30 * s, w);
+  setBone('leftLowerArm', 0, 0, -(70 + 10 * s), w);
+  setBone('rightUpperArm', -66 + 6 * cs, 0, 30 * s, w);
+  setBone('rightLowerArm', 0, 0, 70 - 10 * s, w);
+  setBone('spine', 10, 0, 0, w);
+  setBone('chest', 6, 2.5 * s, 0, w);
+  setBone('neck', -4, 0, 0, w);
+  setBone('head', -6, 0, 0, w);
+  setBone('hips', 0, 3 * s, 2.5 * s, w);
+  var hipWave = Math.sin(2 * ph - 0.42);
+  hipOffset(0, (-0.012
+    - Math.max(0, -hipWave) * 0.031
+    + Math.max(0, hipWave) * 0.026) * w, 0);
+}
+
+/* ジャンプ姿勢（空中）。特に意味はない、気持ちよく跳べればよい */
+function jumpPose(vy){
+  var up = Math.max(0, Math.min(1, vy / 5.6));       // 上昇中ほど腕を上げる
+  setBone('leftUpperArm', -68 - 62 * up, 0, 18, 1);
+  setBone('rightUpperArm', -68 - 62 * up, 0, -18, 1);
+  setBone('leftLowerArm', 0, 0, -18, 1);
+  setBone('rightLowerArm', 0, 0, 18, 1);
+  setBone('leftUpperLeg', -28, 0, 3, 1);
+  setBone('rightUpperLeg', 16, 0, -3, 1);
+  setBone('leftLowerLeg', 48, 0, 0, 1);
+  setBone('rightLowerLeg', 34, 0, 0, 1);
+  setBone('leftFoot', 18, 0, 0, 1);
+  setBone('rightFoot', 22, 0, 0, 1);
+  setBone('spine', -5, 0, 0, 1);
+  setBone('chest', -4, 0, 0, 1);
+  setBone('head', -6, 0, 0, 1);
+}
+/* エモート（数字キー1〜4、歩行中のみ）。humanoidボーン名ベースなので
+   VRM差し替え後もそのまま効く。数値はビューワーのエモートモーション
+   （em_wave_one / emote_bow_deep / em_joy_jump / emote_sit_tired）を参考に
+   簡易化したもの。el=経過秒、戻り値=falseで終了 */
+var EMOTES = [
+  { dur: 2.0 },   // 1 手を振る
+  { dur: 2.4 },   // 2 お辞儀
+  { dur: 1.6 },   // 3 ジャンプして喜ぶ
+  { dur: 3.2 }    // 4 座る
+];
+function emoteEnvelope(el, dur, inT, outT){
+  var a = Math.min(1, el / inT), b = Math.min(1, (dur - el) / outT);
+  var k = Math.max(0, Math.min(a, b));
+  return k * k * (3 - 2 * k);   // smoothstep
+}
+function emotePose(idx, el){
+  var dur = EMOTES[idx].dur;
+  if (el >= dur) return false;
+  if (idx === 0){           // 手を振る
+    var k = emoteEnvelope(el, dur, 0.3, 0.35);
+    var wave = Math.sin(el * 13) * k;
+    setBone('rightUpperArm', -68 - 82 * k, 0, -14 * k + 10 * wave, 1);
+    setBone('rightLowerArm', 0, 0, 14 + 26 * k + 24 * wave, 1);
+    setBone('rightHand', 0, 0, 18 * wave, 1);
+    setBone('head', -3 * k, 4 * k, -6 * k, 1);
+    setBone('chest', 2 * k, -4 * k, 3 * k, 1);
+  } else if (idx === 1){    // お辞儀
+    var k2 = emoteEnvelope(el, dur, 0.65, 0.85);
+    setBone('hips', 14 * k2, 0, 0, 1);
+    setBone('spine', 26 * k2, 0, 0, 1);
+    setBone('chest', 16 * k2, 0, 0, 1);
+    setBone('neck', 6 * k2, 0, 0, 1);
+    setBone('head', 10 * k2, 0, 0, 1);
+    setBone('leftUpperArm', -68 + 10 * k2, 0, -8 * k2, 1);
+    setBone('rightUpperArm', -68 + 10 * k2, 0, 8 * k2, 1);
+    setBone('leftLowerArm', 0, 0, -10 - 18 * k2, 1);
+    setBone('rightLowerArm', 0, 0, 10 + 18 * k2, 1);
+    hipOffset(0, 0, -0.04 * k2);
+  } else if (idx === 2){    // ジャンプして喜ぶ（跳躍はジャンプ物理が担当）
+    var k3 = emoteEnvelope(el, dur, 0.25, 0.4);
+    var bounce = Math.abs(Math.sin(el * 7.5)) * k3;
+    setBone('leftUpperArm', -68 - 88 * k3, 0, 24 * k3, 1);
+    setBone('rightUpperArm', -68 - 88 * k3, 0, -24 * k3, 1);
+    setBone('leftLowerArm', 0, 0, -16 * k3, 1);
+    setBone('rightLowerArm', 0, 0, 16 * k3, 1);
+    setBone('spine', -6 * k3, 0, 0, 1);
+    setBone('head', -10 * k3, 0, 5 * Math.sin(el * 7.5) * k3, 1);
+    setBone('leftUpperLeg', -24 * bounce, 0, 5 * k3, 1);
+    setBone('rightUpperLeg', -24 * bounce, 0, -5 * k3, 1);
+    setBone('leftLowerLeg', 8 + 38 * bounce, 0, 0, 1);
+    setBone('rightLowerLeg', 8 + 38 * bounce, 0, 0, 1);
+  } else {                  // 座る（ぺたん座り）
+    var k4 = emoteEnvelope(el, dur, 0.65, 0.7);
+    setBone('spine', 14 * k4, 0, 0, 1);
+    setBone('chest', 8 * k4, 0, 0, 1);
+    setBone('head', 12 * k4, 0, 4 * k4, 1);
+    setBone('leftUpperArm', -68 + 34 * k4, 0, -30 * k4, 1);
+    setBone('rightUpperArm', -68 + 34 * k4, 0, 30 * k4, 1);
+    setBone('leftLowerArm', 0, 0, -10 - 40 * k4, 1);
+    setBone('rightLowerArm', 0, 0, 10 + 40 * k4, 1);
+    setBone('leftUpperLeg', -86 * k4, 0, -8 * k4, 1);
+    setBone('rightUpperLeg', -86 * k4, 0, 8 * k4, 1);
+    setBone('leftLowerLeg', 4 + 98 * k4, 0, 0, 1);
+    setBone('rightLowerLeg', 4 + 98 * k4, 0, 0, 1);
+    setBone('leftFoot', -12 * k4, 0, 0, 1);
+    setBone('rightFoot', -12 * k4, 0, 0, 1);
+    hipOffset(0, -0.48 * k4, -0.10 * k4);
+  }
+  return true;
+}
+
+/* ================= 入力・移動・カメラ ================= */
+var keys = {};
+
+/* ---- 運転モード状態 ---- */
+var mode = 'walk';            // 'walk' | 'drive' | 'fly'
+var gameStarted = false;      // タイトルページを抜けるまで操作を受け付けない
+var jumpY = 0, jumpV = 0, airborne = false;   // キャラクタージャンプ（歩行中Space）
+var emoteIdx = -1, emoteT = 0;                // 再生中エモート（-1=なし）
+function startJump(power){
+  if (airborne || mode !== 'walk' || !gameStarted) return;
+  airborne = true;
+  jumpV = power || 5.6;
+}
+function startEmote(idx){
+  if (mode !== 'walk' || !gameStarted) return;
+  emoteIdx = idx; emoteT = 0;
+  if (idx === 2) startJump(5.2);   // 喜ぶエモートは実際に跳ぶ
+}
+function startGame(){
+  if (gameStarted) return;
+  var sb = document.getElementById('startBtn');
+  if (sb.disabled) return;         // 読み込み完了までは開始しない
+  gameStarted = true;
+  if (hallRoofGroup) hallRoofGroup.visible = true;   // 開始後は屋根を表示
+  document.body.classList.remove('not-started');
+  document.body.classList.add('started');
+  var tp = document.getElementById('titlePage');
+  tp.classList.add('hide');
+  setTimeout(function(){ tp.style.display = 'none'; }, 700);
+  updateModeUI();
+}
+document.getElementById('startBtn').addEventListener('click', startGame);
+document.getElementById('jumpBtn').addEventListener('pointerdown', function(e){
+  e.preventDefault(); startJump();
+});
+var activeFormation = null;   // 運転中の編成
+var nearFormation = null;     // 乗り込み可能な近くの編成
+var velocity = 0;             // m/s（コース進行方向が正）
+var notch = 0;                // -5(ブレーキ)〜0〜+5(力行)
+var driveCam = 'chase';       // 'chase' | 'cab'
+var chaseYaw = 0, chaseDist = 34;
+var chaseCamPos = null;   // 追跡カメラ位置の平滑化用（乗り込み時にリセット）
+var sFront = 0;               // 編成前端の弧長パラメータ(m)
+var curveOver = false;        // 曲線制限超過中
+var returnMode = false;       // 既定は本線周回継続。true: ポイント切替済み、次の分岐で帰庫
+var limitKmh = 0;             // 現在の制限速度表示
+var boardBtn = document.getElementById('boardBtn');
+var driveHud = document.getElementById('driveHud');
+var helpEl = document.getElementById('help');
+var hintBtn = document.getElementById('hintBtn');
+var helpOpen = false;   // 操作ヒントは最初は畳んでおく（2026-12-25 ユーザー要望）
+hintBtn.addEventListener('click', function(){
+  helpOpen = !helpOpen;
+  updateModeUI();
+});
+/* モード別UI: 操作説明は「ヒント」ボタンで開いたときだけ左下に出し、
+   内容は現在のモードのものに切り替える。運転/飛行中は右下HUDが主。
+   プレイ中の画面中央にメニューを出さない（照準クロスヘアだけ例外）。
+   飛行機の操作は搭乗後のモードでだけ出す（初期表示では伏せる） */
+function updateModeUI(){
+  document.body.classList.toggle('walk-mode', mode === 'walk');
+  helpEl.style.display = helpOpen ? 'block' : 'none';
+  helpEl.setAttribute('aria-hidden', helpOpen ? 'false' : 'true');
+  hintBtn.setAttribute('aria-expanded', helpOpen ? 'true' : 'false');
+  document.getElementById('helpWalk').style.display = (mode === 'walk') ? 'block' : 'none';
+  document.getElementById('helpDrive').style.display = (mode === 'drive') ? 'block' : 'none';
+  document.getElementById('helpFly').style.display = (mode === 'fly') ? 'block' : 'none';
+  driveHud.style.display = (mode === 'drive') ? 'flex' : 'none';
+  flyHud.style.display = (mode === 'fly') ? 'flex' : 'none';
+  crosshair.style.display = (mode === 'fly') ? 'block' : 'none';
+  if (mode !== 'walk'){
+    boardBtn.style.display = 'none';
+    document.getElementById('infoBtn').style.display = 'none';
+    closeInfo();
+  }
+}
+
+/* 編成ごとの走行経路：一筆書きで
+   展示線路 → 東スロートで合流 → 本線を周回（駅前通過）→ 南西で分岐 →
+   館西側を北上して展示線路の西端から東向きに帰還入線（展示向きのまま）。
+   分岐器の進路選択は帰還/周回切替（Tキー）として実装。 */
+function makeLimitTable(curve, len, coef){  // coef省略時は接続区間用に14（本線は20）
+  var step = 2, n = Math.max(4, Math.floor(len / step)), angs = [], table = [];
+  for (var i = 0; i < n; i++){
+    var t = curve.getTangentAt(i * step / len);
+    angs.push(Math.atan2(t.z, t.x));
+  }
+  for (var j = 0; j < n; j++){
+    var d = angs[Math.min(n - 1, j + 3)] - angs[Math.max(0, j - 3)];
+    while (d > Math.PI) d -= Math.PI * 2;
+    while (d < -Math.PI) d += Math.PI * 2;
+    var kappa = Math.abs(d) / (6 * step);
+    var R = kappa > 1e-6 ? 1 / kappa : 9999;
+    table.push(Math.min(300, (coef || 14) * Math.sqrt(R)));
+  }
+  return table;
+}
+function tableLimit(table, sPos){
+  var i = Math.max(0, Math.min(table.length - 1, Math.floor(sPos / 2)));
+  return table[i];
+}
+function sNearestOnCurve(curve, len, x, z, fromS){
+  var best = fromS || 0, bestD = 1e18;
+  for (var sPos = fromS || 0; sPos <= len; sPos += 1){
+    var p = curve.getPointAt(sPos / len);
+    var d = (p.x - x) * (p.x - x) + (p.z - z) * (p.z - z);
+    if (d < bestD){ bestD = d; best = sPos; }
+  }
+  return best;
+}
+function buildRoute(f){
+  var tz = f.trackZ;
+  f.sMerge = S_MERGE;
+  f.sDiverge = S_DIVERGE;
+  var leads = leadCurvesFor(tz);
+  f.leadOut = leads.out;
+  f.leadBack = leads.back;
+  f.outLen = f.leadOut.getLength();
+  f.backLen = f.leadBack.getLength();
+  f.loopSpanBase = wrapS(f.sDiverge - f.sMerge);
+  f.laps = 1;
+  f.sStart = sNearestOnCurve(f.leadOut, f.outLen, FRONT_X, tz, 0);
+  f.limitOut = makeLimitTable(f.leadOut, f.outLen);
+  f.limitBack = makeLimitTable(f.leadBack, f.backLen);
+  // スロートの線路（バラスト＋レール）を描く
+  var ballastMat = mat(0xffffff, 1.0, 0, TEX_BALLAST);
+  var railMat2 = mat(0xb8c0c7, 0.3, 0.9);
+  function drawLead(curve, len, s0, s1){
+    var b = new THREE.Mesh(ribbonGeometryCurve(curve, len, 0, 4.0, 0.02, 2, s0, s1), ballastMat);
+    b.receiveShadow = true;
+    scene.add(b);
+    [f.gauge / 2, -f.gauge / 2].forEach(function(off){
+      scene.add(new THREE.Mesh(
+        ribbonGeometryCurve(curve, len, off, 0.08, RAIL_TOP_Y, 2, s0, s1), railMat2));
+    });
+  }
+  drawLead(f.leadOut, f.outLen, sNearestOnCurve(f.leadOut, f.outLen, 40, tz, 0), f.outLen);
+  // 帰還線路は分岐から西端入線まで全区間描く（館内は展示線路と重なる）
+  drawLead(f.leadBack, f.backLen, 0, f.backLen);
+}
+function routeLoopEnd(f){
+  return f.outLen + f.loopSpanBase + (f.laps - 1) * COURSE_LEN;
+}
+function routeTotal(f){ return routeLoopEnd(f) + f.backLen; }
+function routePointAt(f, sPos){
+  sPos = Math.max(0, Math.min(routeTotal(f), sPos));
+  if (sPos < f.outLen) return f.leadOut.getPointAt(sPos / f.outLen);
+  if (sPos < routeLoopEnd(f)) return coursePointOff(f.sMerge + (sPos - f.outLen), TRACK_OFF);
+  return f.leadBack.getPointAt((sPos - routeLoopEnd(f)) / f.backLen);
+}
+function routeLimitAt(f, sPos){
+  sPos = Math.max(0, Math.min(routeTotal(f), sPos));
+  if (sPos < f.outLen) return tableLimit(f.limitOut, sPos);
+  if (sPos < routeLoopEnd(f)) return courseLimitKmh(f.sMerge + (sPos - f.outLen));
+  return tableLimit(f.limitBack, sPos - routeLoopEnd(f));
+}
+/* 編成を経路上に配置。各車両は台車位置（前後2点）で経路を
+   サンプリングし、その中点と向きで置く（カーブで自然に曲がる）。
+   本線区間では内側線の実弧長 u で車両間隔・台車間隔を取る
+   （中心線弧長のままだとカーブで連結部が重なる。OFFSET_ARC参照）。
+   合流・分岐は南辺直線上で実弧長と中心線弧長がほぼ一致するため、
+   接続区間との切り替えでも位置は跳ばない。 */
+function placeFormationOnRoute(f){
+  var inLoop = sFront >= f.outLen && sFront < routeLoopEnd(f);
+  var uFront = inLoop
+    ? offsetArcFromS(TRACK_OFF, f.sMerge + (sFront - f.outLen)) : 0;
+  f.carsObj.forEach(function(c){
+    var sC = sFront - c.centerOffset;
+    var bogie = Math.min(8.8, c.len * 0.34);
+    var pF, pR;
+    if (inLoop && sC >= f.outLen && sC < routeLoopEnd(f)){
+      var uC = uFront - c.centerOffset;
+      pF = coursePointOffArc(TRACK_OFF, uC + bogie);
+      pR = coursePointOffArc(TRACK_OFF, uC - bogie);
+    } else {
+      pF = routePointAt(f, sC + bogie); pR = routePointAt(f, sC - bogie);
+    }
+    c.holder.position.set((pF.x + pR.x) / 2,
+                          (pF.y + pR.y) / 2 + RAIL_TOP_Y,
+                          (pF.z + pR.z) / 2);
+    var yaw = Math.atan2(-(pF.z - pR.z), pF.x - pR.x);
+    setCarYaw(c.holder, yaw, c.flip);
+  });
+}
+function startDrive(f){
+  if (!f || !f.ready || mode === 'drive') return;
+  mode = 'drive';
+  activeFormation = f;
+  velocity = 0; notch = 0; curveOver = false;
+  chaseYaw = 0; chaseCamPos = null;   // 追跡カメラは既定の外側斜め後方から
+  returnMode = false;   // 入ったら基本は本線ぐるぐる（2026-12-25 ユーザー要望）
+  f.laps = 1;
+  // 編成は展示線路から出発（一周して戻ってくる）
+  f.group.position.set(0, 0, 0);
+  sFront = f.sStart;
+  placeFormationOnRoute(f);
+  if (f.collider) f.collider.disabled = true;
+  charGroup.visible = false;
+  boardBtn.style.display = 'none';
+  document.getElementById('driveName').textContent = f.name;
+  document.getElementById('fireBtn').style.display = f.gun ? '' : 'none';
+  document.getElementById('driveKeys').textContent = f.gun
+    ? 'W/S ノッチ　F 発砲（残弾∞）　T ポイント　C 視点　E 降車'
+    : 'W/S ノッチ　T ポイント切替　C 視点　E 降車';
+  updateModeUI();
+  updateDriveHud(true);
+}
+function exitDrive(){
+  if (mode !== 'drive' || !activeFormation) return;
+  var f = activeFormation;
+  f.group.position.set(FRONT_X, RAIL_TOP_Y, f.trackZ);
+  f.carsObj.forEach(function(c){
+    c.holder.position.copy(c.exPos);
+    setCarYaw(c.holder, 0, c.flip);
+  });
+  if (f.collider) f.collider.disabled = false;
+  activeFormation = null;
+  mode = 'walk';
+  velocity = 0; notch = 0;
+  charGroup.visible = true;
+  charGroup.position.set(FRONT_X + 4.5, 0, f.trackZ);
+  charYaw = -Math.PI / 2;
+  updateModeUI();
+}
+/* ================= F-35B 飛行モード＋武装 =================
+   2026-12-25 ユーザー要望「そろそろ、F35B乗れてもいいかも。自由に空を
+   飛んで、残弾無限のミサイルと機銃で遊びたい」。
+   STOVL機らしく垂直離着陸（Space/Shift）＋通常飛行のハイブリッド。
+   機銃は左クリック長押し/J、ミサイルはF/右クリックで残弾無限。
+   機銃・ミサイルとも画面中央の照準が向いた地点を攻撃する。地面・建物・山・列車に
+   当たると爆発し、対向列車はしばらく止まって煙を出す（運行は破綻しない）。
+   衝突は墜落させず、押し上げ・減速で緩く防ぐ。Eで広場へ戻って降機。 */
+var nearF35 = false;
+var flyHud = document.getElementById('flyHud');
+var crosshair = document.getElementById('crosshair');
+var gunHeld = false, touchUp = false, touchDown = false;
+var fly = {
+  pos: new THREE.Vector3(F35_POS.x, 0, F35_POS.z),
+  vel: new THREE.Vector3(),
+  yaw: 0, pitch: 0, roll: 0,          // yaw: 0=東(+X)、正で南(+Z)へ右旋回
+  speed: 0, throttle: 0, vy: 0,
+  cam: 'chase', camDist: 36, camPos: null,
+  gunCd: 0, gunSide: 1, missileCd: 0, aim: null
+};
+function clampNum(v, lo, hi){ return Math.max(lo, Math.min(hi, v)); }
+function flyBasis(){
+  var cp = Math.cos(fly.pitch), sp = Math.sin(fly.pitch);
+  var cy = Math.cos(fly.yaw), sy = Math.sin(fly.yaw);
+  var f = new THREE.Vector3(cp * cy, sp, cp * sy);
+  var r0 = new THREE.Vector3(-sy, 0, cy);                    // 水平右方向
+  var u0 = new THREE.Vector3(-sp * cy, cp, -sp * sy);        // ロールなしの上
+  var cr = Math.cos(fly.roll), sr = Math.sin(fly.roll);
+  var r = r0.clone().multiplyScalar(cr).addScaledVector(u0, -sr);
+  var u = r0.clone().multiplyScalar(sr).addScaledVector(u0, cr);
+  return { f: f, r: r, u: u };
+}
+function applyFlyPose(){
+  var b = flyBasis();
+  var m = new THREE.Matrix4().makeBasis(b.f, b.u, b.r);
+  f35Group.quaternion.setFromRotationMatrix(m);
+  f35Group.position.copy(fly.pos);
+}
+function startFly(){
+  if (!f35Ready || mode !== 'walk') return;
+  mode = 'fly';
+  fly.pos.set(F35_POS.x, 0, F35_POS.z);
+  fly.vel.set(0, 0, 0);
+  fly.yaw = 0; fly.pitch = 0; fly.roll = 0;
+  fly.speed = 0; fly.throttle = 0; fly.vy = 0;
+  fly.camPos = null; fly.gunCd = 0; fly.missileCd = 0; fly.aim = null;
+  if (f35Collider) f35Collider.disabled = true;
+  charGroup.visible = false;
+  updateModeUI();
+  applyFlyPose();
+  updateFlyHud();
+}
+function exitFly(){
+  if (mode !== 'fly') return;
+  mode = 'walk';
+  gunHeld = false; touchUp = false; touchDown = false;
+  // 機体は特別展示広場へ戻して駐機（降りた後に歩行へ正しく戻る）
+  fly.pos.set(F35_POS.x, 0, F35_POS.z);
+  fly.yaw = 0; fly.pitch = 0; fly.roll = 0;
+  fly.speed = 0; fly.throttle = 0; fly.vy = 0; fly.vel.set(0, 0, 0);
+  applyFlyPose();
+  if (afterburner) afterburner.material.opacity = 0;
+  if (f35Collider) f35Collider.disabled = false;
+  charGroup.visible = true;
+  charGroup.position.set(F35_POS.x - 11, 0, F35_POS.z);
+  charYaw = Math.PI / 2;   // 機体（+X）を向く
+  updateModeUI();
+}
+function aimLabel(hit){
+  if (!hit) return '空中';
+  if (hit.kind === 'building')
+    return hit.name === 'city_tower' ? '高層ビル' : '建物';
+  if (hit.kind === 'opposing') return hit.train.name + '（対向）';
+  if (hit.kind === 'formation') return hit.formation.name;
+  if (hit.kind === 'hall') return '機関庫';
+  if (hit.kind === 'mountain') return '山';
+  return '地面';
+}
+function findAim(){
+  // 画面中央クロスヘアのレイ。車両を優先せず、照準地点そのものを狙う。
+  var dir = new THREE.Vector3();
+  camera.getWorldDirection(dir);
+  var from = camera.position.clone();
+  var range = 1200;
+  var to = from.clone().addScaledVector(dir, range);
+  var hit = segmentHit(from, to);
+  var point = hit ? hit.point.clone() : to;
+  return { point: point, hit: hit, dist: from.distanceTo(point),
+           label: aimLabel(hit) };
+}
+function updateFlyHud(){
+  document.getElementById('flySpeedo').innerHTML =
+    Math.round(fly.speed * 3.6) + ' <small>km/h</small>';
+  document.getElementById('flyAlt').textContent =
+    Math.max(0, Math.round(fly.pos.y));
+  document.getElementById('flyThr').textContent =
+    Math.round(fly.throttle * 100);
+  var lockEl = document.getElementById('flyLock');
+  lockEl.textContent = fly.aim
+    ? '◎ 照準 ' + fly.aim.label + '　' + Math.round(fly.aim.dist) + 'm'
+    : '照準 ―';
+  lockEl.className = fly.aim && fly.aim.hit ? '' : 'none';
+}
+
+/* ---- 武装エフェクト（プール） ---- */
+var bullets = [], missiles = [], shells = [], particles = [], smokes = [], flashes = [], shockwaves = [];
+var explosionLight = new THREE.PointLight(0xffa53c, 0, 90, 1.8);
+scene.add(explosionLight);
+var gustavCd = 0;
+var smokeEmitters = [];
+var bulletGeo = new THREE.BoxGeometry(3.2, 0.1, 0.1);
+var bulletMat = new THREE.MeshBasicMaterial({ color: 0xffd166 });
+var particleGeo = new THREE.SphereGeometry(1, 8, 6);
+function poolMesh(pool, make, cap){
+  for (var i = 0; i < pool.length; i++){
+    if (!pool[i].active) return pool[i];
+  }
+  if (pool.length >= cap) return null;
+  var item = make();
+  item.active = false;
+  pool.push(item);
+  return item;
+}
+function spawnParticle(pos, vel, life, size, color, gravity){
+  var p = poolMesh(particles, function(){
+    var mesh = new THREE.Mesh(particleGeo, new THREE.MeshBasicMaterial({
+      color: 0xffffff, transparent: true }));
+    mesh.visible = false;
+    scene.add(mesh);
+    return { mesh: mesh, vel: new THREE.Vector3() };
+  }, 520);
+  if (!p) return;
+  p.active = true; p.life = life; p.maxLife = life; p.size = size; p.gravity = gravity;
+  p.mesh.visible = true;
+  p.mesh.position.copy(pos);
+  p.mesh.scale.setScalar(size);
+  p.mesh.material.color.setHex(color);
+  p.mesh.material.opacity = 1;
+  p.vel.copy(vel);
+}
+function spawnSmoke(pos, life, size){
+  var s = poolMesh(smokes, function(){
+    var mesh = new THREE.Mesh(particleGeo, new THREE.MeshBasicMaterial({
+      color: 0x555c61, transparent: true, depthWrite: false }));
+    mesh.visible = false;
+    scene.add(mesh);
+    return { mesh: mesh, vel: new THREE.Vector3() };
+  }, 320);
+  if (!s) return;
+  s.active = true; s.life = life; s.maxLife = life; s.size = size;
+  s.mesh.visible = true;
+  s.mesh.position.copy(pos);
+  s.mesh.scale.setScalar(size);
+  s.mesh.material.opacity = 0.42;
+  s.vel.set((Math.random() - 0.5) * 1.6, 2.2 + Math.random() * 2.2,
+            (Math.random() - 0.5) * 1.6);
+}
+function spawnExplosion(pos, scale){
+  // 被弾を派手に: 閃光＋火球＋衝撃波＋破片＋煙＋一瞬の照明。
+  // 機銃(scale<1)は連射性能のため控えめ、ミサイル/46cm砲は大きく。
+  var big = scale >= 1;
+  var fl = poolMesh(flashes, function(){
+    var mesh = new THREE.Mesh(particleGeo, new THREE.MeshBasicMaterial({
+      color: 0xffc266, transparent: true, blending: THREE.AdditiveBlending,
+      depthWrite: false }));
+    mesh.visible = false;
+    scene.add(mesh);
+    return { mesh: mesh };
+  }, 40);
+  if (fl){
+    fl.active = true; fl.life = big ? 0.5 : 0.28; fl.maxLife = fl.life;
+    fl.size = 9.5 * scale;
+    fl.mesh.visible = true;
+    fl.mesh.position.copy(pos);
+    fl.mesh.scale.setScalar(0.5);
+    fl.mesh.material.opacity = 0.95;
+  }
+  if (big){
+    var sw = poolMesh(shockwaves, function(){
+      var mesh = new THREE.Mesh(
+        new THREE.TorusGeometry(1, 0.055, 8, 40),
+        new THREE.MeshBasicMaterial({ color: 0xffd9a0, transparent: true,
+          blending: THREE.AdditiveBlending, depthWrite: false }));
+      mesh.visible = false;
+      scene.add(mesh);
+      return { mesh: mesh };
+    }, 24);
+    if (sw){
+      sw.active = true; sw.life = 0.55; sw.maxLife = 0.55;
+      sw.size = 15 * scale;
+      sw.mesh.visible = true;
+      sw.mesh.position.copy(pos);
+      sw.mesh.rotation.set(Math.PI / 2, 0, 0);
+      sw.mesh.scale.setScalar(0.6);
+      sw.mesh.material.opacity = 0.75;
+    }
+    explosionLight.position.copy(pos).y += 2;
+    explosionLight.intensity = 900 * scale;
+    explosionLight.distance = 70 * scale;
+  }
+  var colors = [0xffe08a, 0xffa53c, 0xff6a2a, 0xd63c22, 0x4c4f52, 0x222222];
+  var n = big ? Math.round(34 * scale) : 12;
+  for (var i = 0; i < n; i++){
+    var dir = new THREE.Vector3(Math.random() - 0.5,
+      Math.random() * 0.9 - 0.18, Math.random() - 0.5).normalize();
+    var debris = i % 3 === 2;
+    spawnParticle(pos, dir.multiplyScalar((9 + Math.random() * 26) * scale),
+      0.7 + Math.random() * (big ? 1.5 : 0.7),
+      (debris ? 0.34 : 0.24 + Math.random() * 0.42) * scale,
+      colors[i % colors.length], debris ? 16 : 6);
+  }
+  var smokeN = big ? Math.round(13 * scale) : 4;
+  for (var j = 0; j < smokeN; j++){
+    spawnSmoke(pos.clone().add(new THREE.Vector3(
+      (Math.random() - 0.5) * 4.5 * scale, Math.random() * 2.2 * scale,
+      (Math.random() - 0.5) * 4.5 * scale)),
+      2.6 + Math.random() * 2.8, (big ? 1.55 : 0.8) * scale);
+  }
+}
+
+/* ---- 命中判定 ---- */
+var HALL_BOX = new THREE.Box3(
+  new THREE.Vector3(HALL.xMin, 0, HALL.zMin),
+  new THREE.Vector3(HALL.xMax, HALL.h, HALL.zMax));
+function segmentBoxT(p0, p1, box){
+  var d = p1.clone().sub(p0);
+  var tmin = 0, tmax = 1;
+  var axes = ['x', 'y', 'z'];
+  for (var i = 0; i < 3; i++){
+    var a = axes[i];
+    if (Math.abs(d[a]) < 1e-9){
+      if (p0[a] < box.min[a] || p0[a] > box.max[a]) return -1;
+    } else {
+      var t1 = (box.min[a] - p0[a]) / d[a];
+      var t2 = (box.max[a] - p0[a]) / d[a];
+      if (t1 > t2){ var tmp = t1; t1 = t2; t2 = tmp; }
+      tmin = Math.max(tmin, t1);
+      tmax = Math.min(tmax, t2);
+      if (tmin > tmax) return -1;
+    }
+  }
+  return tmin;
+}
+function segmentPointDist(p0, p1, q){
+  var d = p1.clone().sub(p0);
+  var len2 = d.lengthSq() || 1;
+  var t = clampNum(q.clone().sub(p0).dot(d) / len2, 0, 1);
+  return { t: t, dist: p0.clone().addScaledVector(d, t).distanceTo(q) };
+}
+function coneHeightAt(x, z){
+  var h = -1;   // 山がなければ地面より下（0だと平地でも0.8m浮いてしまう）
+  MOUNTAINS.forEach(function(m){
+    var dist = Math.hypot(x - m[0], z - m[1]);
+    if (dist < m[2]) h = Math.max(h, m[3] * (1 - dist / m[2]) - 0.1);
+  });
+  return h;
+}
+function segmentHit(p0, p1, excludeFormation){
+  var bestT = 1.0001, hit = null;
+  function accept(t, data){
+    if (t >= 0 && t < bestT){
+      bestT = t;
+      data.t = t;
+      data.point = p0.clone().lerp(p1, t);
+      hit = data;
+    }
+  }
+  if (p0.y > 0 && p1.y <= 0) accept(p0.y / (p0.y - p1.y), { kind: 'ground' });
+  accept(segmentBoxT(p0, p1, HALL_BOX), { kind: 'hall' });
+  hitBoxes.forEach(function(hb){
+    if (hb.dead) return;
+    accept(segmentBoxT(p0, p1, hb.box), { kind: 'building', name: hb.name, hb: hb });
+  });
+  // 山（円錐）は線分を細かく刻んで判定
+  for (var i = 1; i <= 10; i++){
+    var q = p0.clone().lerp(p1, i / 10);
+    if (q.y < coneHeightAt(q.x, q.z)){ accept(i / 10, { kind: 'mountain' }); break; }
+  }
+  FORMATIONS.forEach(function(f){
+    if (!f.ready || f === excludeFormation) return;
+    if (f === activeFormation){
+      f.carsObj.forEach(function(c){
+        var center = c.holder.position.clone(); center.y += 1.9;
+        var r = segmentPointDist(p0, p1, center);
+        if (r.dist < Math.max(3.2, c.len * 0.34))
+          accept(r.t, { kind: 'formation', formation: f, car: c });
+      });
+    } else {
+      var box = new THREE.Box3(
+        new THREE.Vector3(FRONT_X - f.length, 0, f.trackZ - 1.8),
+        new THREE.Vector3(FRONT_X, 4.6, f.trackZ + 1.8));
+      accept(segmentBoxT(p0, p1, box), { kind: 'formation', formation: f });
+    }
+  });
+  opposingTrains.forEach(function(tr){
+    tr.cars.forEach(function(c){
+      var center = c.holder.position.clone(); center.y += 1.9;
+      var r = segmentPointDist(p0, p1, center);
+      if (r.dist < Math.max(3.2, c.len * 0.34))
+        accept(r.t, { kind: 'opposing', train: tr, car: c });
+    });
+  });
+  return hit;
+}
+/* 建物の耐久・破壊・復活（2026-12-25 ユーザー要望）。
+   耐久: 家・コンビニ30／駅舎・アパート・学校90／跨線橋60／
+   高層ビル90+高さ×1.2（実配置で約118〜163）。ダメージ:
+   46cm砲弾100／ミサイル60／機銃4。高層ビルはミサイル2〜3発、
+   46cm砲弾2発で崩落する（旧耐久は硬すぎたため2026-12-25に引下げ）。
+   被弾で煙と傾き、耐久0で崩落して消える。90秒後に復活し、
+   Rリスポーンでも全建物が復活する。ホーム・線路等の基盤は壊れない。 */
+function damageBuilding(hb, dmg, point){
+  if (!hb || !hb.destructible || hb.dead || dmg <= 0) return;
+  hb.hp -= dmg;
+  smokeEmitters.push({ pos: point.clone(), until: elapsed + 6, next: 0 });
+  if (hb.hp <= 0){
+    hb.hp = 0; hb.dead = true; hb.collapseT = 0.0001;
+    hb.respawnAt = elapsed + 90;
+    spawnExplosion(point, 2.2);
+  } else if (hb.obj){
+    var ratio = 1 - hb.hp / hb.maxHp;   // 損傷が進むほど傾く
+    hb.obj.rotation.z = hb.origRotZ + ratio * 0.045;
+  }
+}
+function restoreBuilding(hb){
+  hb.hp = hb.maxHp; hb.dead = false; hb.collapseT = 0; hb.respawnAt = 0;
+  if (hb.obj){
+    hb.obj.visible = true;
+    hb.obj.position.copy(hb.origPos);
+    hb.obj.rotation.z = hb.origRotZ;
+  }
+}
+function restoreAllBuildings(){ hitBoxes.forEach(restoreBuilding); }
+function updateBuildings(dt){
+  hitBoxes.forEach(function(hb){
+    if (!hb.destructible) return;
+    if (hb.dead && hb.collapseT > 0 && hb.obj){
+      hb.collapseT += dt;
+      var k = Math.min(1, hb.collapseT / 2.5);   // 2.5秒かけて崩落
+      hb.obj.position.y = hb.origPos.y - k * hb.height * 0.92;
+      hb.obj.rotation.z = hb.origRotZ + k * 0.16;
+      if (k >= 1){ hb.collapseT = 0; hb.obj.visible = false; }
+    }
+    if (hb.dead && hb.respawnAt && elapsed >= hb.respawnAt) restoreBuilding(hb);
+  });
+}
+function explodeAt(hit, scale, damage){
+  spawnExplosion(hit.point, scale);
+  if (hit.kind === 'building') damageBuilding(hit.hb, damage || 0, hit.point);
+  if (hit.kind === 'opposing'){
+    // 当たった対向列車は止まって煙を出す（しばらくすると復旧して再出発）
+    hit.train.disabledTimer = 10;
+    hit.train.speed *= 0.15;
+    smokeEmitters.push({ train: hit.train, car: hit.car, until: elapsed + 10, next: 0 });
+  } else if (hit.kind === 'formation'){
+    smokeEmitters.push({ pos: hit.point.clone(), until: elapsed + 8, next: 0 });
+  }
+}
+
+/* ---- 発射 ---- */
+function fireGun(){
+  var b = flyBasis();
+  fly.gunSide = -fly.gunSide;
+  var start = fly.pos.clone()
+    .addScaledVector(b.f, 8.5)
+    .addScaledVector(b.r, fly.gunSide * 3.1)
+    .addScaledVector(b.u, 1.9);
+  var aim = fly.aim ? fly.aim.point.clone()
+    : fly.pos.clone().addScaledVector(b.f, 320).addScaledVector(b.u, 1.9);
+  var dir = aim.sub(start).normalize();
+  var bullet = poolMesh(bullets, function(){
+    var mesh = new THREE.Mesh(bulletGeo, bulletMat);
+    mesh.visible = false;
+    scene.add(mesh);
+    return { mesh: mesh, vel: new THREE.Vector3() };
+  }, 110);
+  if (!bullet) return;
+  bullet.active = true; bullet.life = 2.4;
+  bullet.mesh.visible = true;
+  bullet.mesh.position.copy(start);
+  bullet.mesh.quaternion.setFromUnitVectors(new THREE.Vector3(1, 0, 0), dir);
+  bullet.vel.copy(dir).multiplyScalar(470).add(fly.vel);
+}
+function fireMissile(){
+  if (mode !== 'fly' || fly.missileCd > 0) return;
+  fly.missileCd = 0.45;
+  var b = flyBasis();
+  fly.gunSide = -fly.gunSide;
+  var start = fly.pos.clone()
+    .addScaledVector(b.f, 1.5)
+    .addScaledVector(b.r, fly.gunSide * 4.6)
+    .addScaledVector(b.u, 1.1);
+  var missile = poolMesh(missiles, function(){
+    var group = new THREE.Group();
+    var bodyMat = mat(0xd8dee3, 0.45, 0.35);
+    var body = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.17, 2.7, 12), bodyMat);
+    body.rotation.z = Math.PI / 2;
+    group.add(body);
+    var nose = new THREE.Mesh(new THREE.ConeGeometry(0.17, 0.65, 12), mat(0xc23b2e, 0.5));
+    nose.rotation.z = -Math.PI / 2;
+    nose.position.x = 1.67;
+    group.add(nose);
+    [[0, 0.34, 0.05, 0.68], [0, -0.34, 0.05, 0.68]].forEach(function(fin){
+      var fmesh = new THREE.Mesh(new THREE.BoxGeometry(0.62, fin[3], 0.05),
+        mat(0x8d99a4, 0.6, 0.3));
+      fmesh.position.set(-1.15, fin[1], 0);
+      group.add(fmesh);
+    });
+    [[0.34], [-0.34]].forEach(function(fin){
+      var fmesh = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.05, 0.68),
+        mat(0x8d99a4, 0.6, 0.3));
+      fmesh.position.set(-1.15, 0, fin[0]);
+      group.add(fmesh);
+    });
+    var flame = new THREE.Mesh(new THREE.ConeGeometry(0.3, 1.7, 12, 1, true),
+      new THREE.MeshBasicMaterial({ color: 0xffa53c, transparent: true, opacity: 0.85,
+        blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+    flame.rotation.z = Math.PI / 2;
+    flame.position.x = -2.1;
+    group.add(flame);
+    group.visible = false;
+    scene.add(group);
+    return { mesh: group, vel: new THREE.Vector3(), target: null };
+  }, 28);
+  if (!missile) return;
+  missile.active = true; missile.life = 14; missile.age = 0; missile.smokeNext = 0;
+  // 発射時の照準地点を固定目標にする（車両を追尾しない）
+  missile.targetPoint = fly.aim ? fly.aim.point.clone()
+    : fly.pos.clone().addScaledVector(b.f, 600);
+  missile.mesh.visible = true;
+  missile.mesh.position.copy(start);
+  missile.vel.copy(missile.targetPoint).sub(start).normalize()
+    .multiplyScalar(Math.max(55, fly.speed + 28));
+  missile.vel.y += fly.vy * 0.25;
+}
+/* ---- ミニグスタフ発砲（46cm砲、残弾無限） ---- */
+function fireGustav(){
+  if (mode !== 'drive' || !activeFormation || !activeFormation.gun || gustavCd > 0) return;
+  var car = null;
+  activeFormation.carsObj.forEach(function(c){ if (c.gun) car = c; });
+  if (!car) return;
+  gustavCd = 1.4;
+  // 砲身は後方向き（flip）。ホルダーのローカル+Xが砲口方向
+  var dir = new THREE.Vector3(1, 0, 0).applyQuaternion(car.holder.quaternion);
+  dir.y = 0; dir.normalize();
+  var muzzle = car.holder.position.clone().addScaledVector(dir, 13.2);
+  muzzle.y += 3.65;
+  var shell = poolMesh(shells, function(){
+    var group = new THREE.Group();
+    var body = new THREE.Mesh(new THREE.CylinderGeometry(0.23, 0.23, 1.5, 14),
+      mat(0x4a4f42, 0.55, 0.4));
+    body.rotation.z = Math.PI / 2;
+    group.add(body);
+    var nose = new THREE.Mesh(new THREE.ConeGeometry(0.23, 0.8, 14),
+      mat(0x8a8f94, 0.5, 0.35));
+    nose.rotation.z = -Math.PI / 2;
+    nose.position.x = 1.15;
+    group.add(nose);
+    group.visible = false;
+    scene.add(group);
+    return { mesh: group, vel: new THREE.Vector3(), smokeNext: 0 };
+  }, 16);
+  if (!shell) return;
+  var speed = 265, elev = 10 * Math.PI / 180;
+  shell.active = true; shell.life = 12; shell.smokeNext = 0;
+  shell.mesh.visible = true;
+  shell.mesh.position.copy(muzzle);
+  // 列車速度は進行方向（砲口と逆向き）成分を差し引く
+  shell.vel.copy(dir).multiplyScalar(speed * Math.cos(elev) - velocity);
+  shell.vel.y = speed * Math.sin(elev);
+  shell.mesh.quaternion.setFromUnitVectors(
+    new THREE.Vector3(1, 0, 0), shell.vel.clone().normalize());
+  // マズルフラッシュ＋発射煙＋反動（後方発砲なので編成は前へ押される）
+  spawnExplosion(muzzle.clone().addScaledVector(dir, 1.2), 1.15);
+  for (var i = 0; i < 14; i++){
+    spawnSmoke(muzzle.clone().addScaledVector(dir, 1 + Math.random() * 4)
+      .add(new THREE.Vector3((Math.random() - 0.5) * 1.6,
+        Math.random() * 1.2, (Math.random() - 0.5) * 1.6)), 2.4 + Math.random() * 1.6, 1.5);
+  }
+  velocity = Math.min(83.4, velocity + 1.6);
+  if (chaseCamPos) chaseCamPos.y += 0.35;   // カメラの小さな跳ね
+}
+function updateShells(dt){
+  gustavCd -= dt;
+  shells.forEach(function(shell){
+    if (!shell.active) return;
+    shell.life -= dt;
+    shell.vel.y -= 22 * dt;   // 重力（ゲーム用に強め）
+    var from = shell.mesh.position.clone();
+    var to = from.clone().addScaledVector(shell.vel, dt);
+    var hit = segmentHit(from, to, activeFormation);
+    if (hit){
+      explodeAt(hit, 2.6, 100);   // 46cm砲弾の着弾は大きめ
+      shell.active = false; shell.mesh.visible = false;
+      return;
+    }
+    shell.mesh.position.copy(to);
+    shell.mesh.quaternion.setFromUnitVectors(
+      new THREE.Vector3(1, 0, 0), shell.vel.clone().normalize());
+    shell.smokeNext -= dt;
+    if (shell.smokeNext <= 0){
+      shell.smokeNext = 0.05;
+      spawnSmoke(to.clone(), 0.9, 0.5);
+    }
+    if (shell.life <= 0){
+      spawnExplosion(to, 1.6);
+      shell.active = false; shell.mesh.visible = false;
+    }
+  });
+}
+function updateWeapons(dt){
+  updateBuildings(dt);
+  updateShells(dt);
+  bullets.forEach(function(bullet){
+    if (!bullet.active) return;
+    bullet.life -= dt;
+    var from = bullet.mesh.position.clone();
+    var to = from.clone().addScaledVector(bullet.vel, dt);
+    var hit = segmentHit(from, to);
+    if (hit){
+      explodeAt(hit, 0.65, 4);
+      bullet.active = false; bullet.mesh.visible = false;
+      return;
+    }
+    bullet.mesh.position.copy(to);
+    if (bullet.life <= 0){ bullet.active = false; bullet.mesh.visible = false; }
+  });
+  missiles.forEach(function(missile){
+    if (!missile.active) return;
+    missile.life -= dt; missile.age += dt;
+    var pos = missile.mesh.position;
+    if (missile.targetPoint){
+      var targetPos = missile.targetPoint;
+      var dist = pos.distanceTo(targetPos);
+      var step = Math.max(60, missile.vel.length()) * dt;
+      if (dist <= Math.max(5, step)){
+        // 照準地点が空中等で線分命中しない場合もそこで爆発。
+        // 建物・列車等は通常この直前の線分判定で命中する。
+        var endHit = segmentHit(pos.clone(), targetPos.clone());
+        if (endHit) explodeAt(endHit, 1.9, 60);
+        else spawnExplosion(targetPos, 1.9);
+        missile.active = false; missile.mesh.visible = false;
+        return;
+      }
+      var desired = targetPos.clone().sub(pos).normalize();
+      var dir = missile.vel.clone().normalize();
+      var angle = dir.angleTo(desired);
+      if (angle > 0.001){
+        dir.lerp(desired, Math.min(1, 3.2 * dt / angle)).normalize();
+      }
+      var speed = Math.min(300, missile.vel.length() + 165 * dt);
+      missile.vel.copy(dir).multiplyScalar(speed);
+    } else {
+      var sp = Math.min(300, missile.vel.length() + 165 * dt);
+      missile.vel.setLength(sp);
+    }
+    var from = pos.clone();
+    var to = from.clone().addScaledVector(missile.vel, dt);
+    var hit = segmentHit(from, to);
+    if (hit){
+      explodeAt(hit, 1.9, 60);
+      missile.active = false; missile.mesh.visible = false;
+      return;
+    }
+    pos.copy(to);
+    missile.mesh.quaternion.setFromUnitVectors(
+      new THREE.Vector3(1, 0, 0), missile.vel.clone().normalize());
+    missile.smokeNext -= dt;
+    if (missile.smokeNext <= 0){
+      missile.smokeNext = 0.028;
+      spawnSmoke(pos.clone().addScaledVector(missile.vel.clone().normalize(), -2.4),
+        1.15, 0.55);
+    }
+    if (missile.life <= 0){
+      spawnExplosion(pos, 1.5);
+      missile.active = false; missile.mesh.visible = false;
+    }
+  });
+  particles.forEach(function(p){
+    if (!p.active) return;
+    p.life -= dt;
+    if (p.life <= 0){ p.active = false; p.mesh.visible = false; return; }
+    p.vel.y -= p.gravity * dt;
+    p.vel.multiplyScalar(Math.max(0, 1 - 1.7 * dt));
+    p.mesh.position.addScaledVector(p.vel, dt);
+    if (p.mesh.position.y < 0.15) p.mesh.position.y = 0.15;
+    p.mesh.material.opacity = clampNum(p.life / p.maxLife, 0, 1);
+  });
+  smokes.forEach(function(s){
+    if (!s.active) return;
+    s.life -= dt;
+    if (s.life <= 0){ s.active = false; s.mesh.visible = false; return; }
+    s.mesh.position.addScaledVector(s.vel, dt);
+    var grow = s.size * (1 + (1 - s.life / s.maxLife) * 2.4);
+    s.mesh.scale.setScalar(grow);
+    s.mesh.material.opacity = 0.42 * clampNum(s.life / s.maxLife, 0, 1);
+  });
+  flashes.forEach(function(fl){
+    if (!fl.active) return;
+    fl.life -= dt;
+    if (fl.life <= 0){ fl.active = false; fl.mesh.visible = false; return; }
+    var k = 1 - fl.life / fl.maxLife;
+    fl.mesh.scale.setScalar(0.5 + fl.size * k);
+    fl.mesh.material.opacity = 0.9 * (1 - k);
+  });
+  shockwaves.forEach(function(sw){
+    if (!sw.active) return;
+    sw.life -= dt;
+    if (sw.life <= 0){ sw.active = false; sw.mesh.visible = false; return; }
+    var k = 1 - sw.life / sw.maxLife;
+    sw.mesh.scale.setScalar(0.6 + sw.size * k);
+    sw.mesh.material.opacity = 0.75 * (1 - k);
+  });
+  if (explosionLight.intensity > 0)
+    explosionLight.intensity = Math.max(0, explosionLight.intensity - 5200 * dt);
+  for (var i = smokeEmitters.length - 1; i >= 0; i--){
+    var em = smokeEmitters[i];
+    if (elapsed > em.until){ smokeEmitters.splice(i, 1); continue; }
+    em.next -= dt;
+    if (em.next <= 0){
+      em.next = 0.14;
+      var ep = em.pos ? em.pos.clone()
+        : em.car.holder.position.clone().add(new THREE.Vector3(0, 3.4, 0));
+      spawnSmoke(ep, 2.6, 1.25);
+    }
+  }
+}
+
+/* ---- 飛行物理 ---- */
+function updateFly(dt){
+  fly.gunCd -= dt; fly.missileCd -= dt;
+  if (keys.KeyW) fly.throttle = clampNum(fly.throttle + 0.55 * dt, 0, 1);
+  if (keys.KeyS) fly.throttle = clampNum(fly.throttle - 0.75 * dt, 0, 1);
+  // バンク（A/D・矢印・スティック）→ 旋回
+  var bankInput = 0;
+  if (keys.KeyA || keys.ArrowLeft) bankInput -= 1;
+  if (keys.KeyD || keys.ArrowRight) bankInput += 1;
+  bankInput += stickVec.x;
+  bankInput = clampNum(bankInput, -1, 1);
+  var targetRoll = bankInput * 0.72;
+  fly.roll += (targetRoll - fly.roll) * Math.min(1, dt * 4.5);
+  fly.yaw += Math.sin(fly.roll) * (0.42 + Math.min(fly.speed, 190) / 260) * dt;
+  // 機首上下（矢印・スティック）。入力がなければ緩やかに水平へ
+  var pitchInput = 0;
+  if (keys.ArrowUp) pitchInput += 1;
+  if (keys.ArrowDown) pitchInput -= 1;
+  pitchInput -= stickVec.y;
+  if (Math.abs(pitchInput) > 0.05){
+    fly.pitch = clampNum(fly.pitch + clampNum(pitchInput, -1, 1) * 0.85 * dt, -0.68, 0.68);
+  } else {
+    fly.pitch += (0 - fly.pitch) * Math.min(1, dt * 0.55);
+  }
+  // 速度はスロットルへ追従（最高約190m/s＝684km/h。箱庭サイズ向け）
+  var targetSpeed = fly.throttle * 190;
+  var accel = clampNum(targetSpeed - fly.speed, -34 * dt, 26 * dt);
+  fly.speed = Math.max(0, fly.speed + accel);
+  // STOVL垂直推力（Space上昇／Shift下降）
+  var vyTarget = 0;
+  if (keys.Space || touchUp) vyTarget = 19;
+  if (keys.ShiftLeft || keys.ShiftRight || touchDown) vyTarget = -15;
+  fly.vy += (vyTarget - fly.vy) * Math.min(1, dt * 3.2);
+  var b = flyBasis();
+  fly.vel.copy(b.f).multiplyScalar(fly.speed);
+  fly.vel.y += fly.vy;
+  fly.pos.addScaledVector(fly.vel, dt);
+  // 衝突は墜落させず緩く防ぐ（地面・山・館・建物・行動範囲）
+  if (fly.pos.y < 0){
+    fly.pos.y = 0;
+    if (fly.vy < 0) fly.vy = 0;
+    if (fly.pitch < 0) fly.pitch *= Math.max(0, 1 - dt * 5);
+    if (fly.throttle < 0.08) fly.speed = Math.max(0, fly.speed - 22 * dt);
+  }
+  var mh = coneHeightAt(fly.pos.x, fly.pos.z);
+  if (fly.pos.y < mh + 0.8){
+    fly.pos.y = mh + 0.8;
+    fly.vy = Math.max(fly.vy, 0);
+    fly.speed *= Math.max(0, 1 - dt * 1.4);
+  }
+  if (fly.pos.x > HALL.xMin - 2 && fly.pos.x < HALL.xMax + 2 &&
+      fly.pos.z > HALL.zMin - 2 && fly.pos.z < HALL.zMax + 2 &&
+      fly.pos.y < HALL.h + 1){
+    fly.pos.y = HALL.h + 1;
+    fly.vy = Math.max(fly.vy, 0);
+  }
+  hitBoxes.forEach(function(hb){
+    if (hb.dead) return;
+    var bx = hb.box;
+    if (fly.pos.x > bx.min.x - 1 && fly.pos.x < bx.max.x + 1 &&
+        fly.pos.z > bx.min.z - 1 && fly.pos.z < bx.max.z + 1 &&
+        fly.pos.y < bx.max.y){
+      if (fly.pos.y > bx.max.y - 7){
+        fly.pos.y = bx.max.y + 0.6;
+        fly.vy = Math.max(fly.vy, 0);
+      } else {
+        // 横から当たったら近い側へ押し戻して減速
+        var pushL = fly.pos.x - (bx.min.x - 1), pushR = (bx.max.x + 1) - fly.pos.x;
+        var pushB = fly.pos.z - (bx.min.z - 1), pushF = (bx.max.z + 1) - fly.pos.z;
+        var m = Math.min(pushL, pushR, pushB, pushF);
+        if (m === pushL) fly.pos.x = bx.min.x - 1;
+        else if (m === pushR) fly.pos.x = bx.max.x + 1;
+        else if (m === pushB) fly.pos.z = bx.min.z - 1;
+        else fly.pos.z = bx.max.z + 1;
+        fly.speed *= 0.55;
+      }
+    }
+  });
+  fly.pos.x = clampNum(fly.pos.x, -720, 720);
+  fly.pos.z = clampNum(fly.pos.z, -280, 640);
+  fly.pos.y = Math.min(fly.pos.y, 430);
+  applyFlyPose();
+  if (afterburner){
+    var flameLen = 0.35 + fly.throttle * 1.5;
+    afterburner.scale.set(0.55 + fly.throttle * 0.75, flameLen,
+                          0.55 + fly.throttle * 0.75);
+    afterburner.position.x = -f35Size.len / 2 - 3 * flameLen + 0.6;
+    afterburner.material.opacity = fly.throttle * 0.55;
+  }
+  // 機銃（長押し連射・残弾無限）
+  if ((gunHeld || keys.KeyJ) && fly.gunCd <= 0){
+    fly.gunCd = 1 / 13;
+    fireGun();
+  }
+  fly.aim = findAim();
+  updateFlyHud();
+}
+
+function respawn(){
+  restoreAllBuildings();   // リスポーンで破壊した建物も復活
+  if (mode === 'drive') exitDrive();
+  if (mode === 'fly') exitFly();
+  airborne = false; jumpY = 0; jumpV = 0; emoteIdx = -1;
+  charBaseY = 0;
+  charGroup.visible = true;
+  charGroup.position.set(SPAWN.x, 0, SPAWN.z);
+  charYaw = SPAWN.yaw;
+  camYaw = Math.PI * 0.78; camPitch = 0.32; camDist = 7;
+}
+/* 歩行の地面高さ。駅ホーム（箱庭駅 y=1.1／新箱庭駅 y=4.1）と
+   新箱庭駅の駅前広場・盛土（y=3）の上を歩けるようにする。
+   それ以外は地面 y=0。ワープでホームに降りるために必要。 */
+var charBaseY = 0;   // 現在立っている地面の高さ
+function groundHeightAt(x, z){
+  // 新箱庭駅ホーム（複線外側2面、長さ120m）
+  if (Math.abs(x) <= 60 && ((z >= 411 && z <= 416.5) || (z >= 423.5 && z <= 429))) return 4.1;
+  // 新箱庭駅 駅前広場・線路盛土
+  if (Math.abs(x) <= 78 && z >= 398 && z <= 442) return 3;
+  // 箱庭駅ホーム（博物館側）
+  if (Math.abs(x) <= 50 && z >= -68.5 && z <= -63) return 1.1;
+  return 0;
+}
+/* ワープ（歩行中のみ。運転中・飛行中は無効で、降車・降機してから使う）。
+   5=中央（初期配置）／6=駅のホーム（博物館・箱庭駅）／7=都市の駅（新箱庭駅） */
+var WARP_POINTS = {
+  center:  { x:SPAWN.x, z:SPAWN.z, yaw:SPAWN.yaw, camYaw:Math.PI * 0.78 },
+  station: { x:0, z:-65.6, yaw:Math.PI, camYaw:0 },          // 箱庭駅ホーム、本線（南）を向く
+  city:    { x:0, z:413.8, yaw:0, camYaw:Math.PI }           // 新箱庭駅ホーム（南側）、線路・都会（北）を向く
+};
+function warpTo(name){
+  if (mode !== 'walk' || !gameStarted) return;
+  var w = WARP_POINTS[name];
+  if (!w) return;
+  closeInfo();
+  airborne = false; jumpY = 0; jumpV = 0; emoteIdx = -1;
+  charSpeed = 0; charVelX = 0; charVelZ = 0;
+  charGroup.visible = true;
+  charGroup.position.set(w.x, 0, w.z);
+  charBaseY = groundHeightAt(w.x, w.z);
+  charGroup.position.y = charBaseY;
+  charYaw = w.yaw;
+  camYaw = w.camYaw; camPitch = 0.32; camDist = 7;
+}
+function notchLabel(){
+  if (notch > 0) return 'P' + notch;
+  if (notch < 0) return 'B' + (-notch);
+  return 'N';
+}
+var lastSpeedShown = -1, lastNotchShown = null;
+function updateDriveHud(force){
+  var kmh = Math.round(Math.abs(velocity) * 3.6);
+  if (force || kmh !== lastSpeedShown){
+    lastSpeedShown = kmh;
+    document.getElementById('speedo').innerHTML =
+      (velocity < -0.05 ? '-' : '') + kmh + ' <small>km/h</small>';
+  }
+  var nl = notchLabel();
+  if (force || nl !== lastNotchShown){
+    lastNotchShown = nl;
+    document.getElementById('notchVal').textContent = nl;
+  }
+  document.getElementById('curveWarn').style.display = curveOver ? 'inline' : 'none';
+  document.getElementById('limitVal').textContent = Math.round(limitKmh);
+  document.getElementById('maxVal').textContent = activeFormation ? (activeFormation.maxKmh || 130) : '-';
+  document.getElementById('lapInfo').textContent = activeFormation
+    ? (returnMode ? '帰庫進路：次の分岐で機関庫へ' : '本線周回中')
+    : '';
+}
+function changeNotch(d){
+  if (mode !== 'drive') return;
+  notch = Math.max(-5, Math.min(5, notch + d));
+  updateDriveHud(false);
+}
+boardBtn.addEventListener('click', function(){
+  closeInfo();
+  if (nearF35) startFly();
+  else startDrive(nearFormation);
+});
+/* 車両説明ウィンドウ: 近くの編成（または特別展示）について
+   Iキー／「説明を読む」ボタンで開き、✕／背景クリック／Esc／Iで閉じる。
+   前後ボタンで全編成を順に読める */
+var infoBtn = document.getElementById('infoBtn');
+var infoModal = document.getElementById('infoModal');
+var infoOpen = false;
+var infoIndex = -1;   // FORMATIONS の添字。-2 は特別展示F-35B
+function renderInfo(){
+  var name, sub, gaugeText, info;
+  if (infoIndex === -2){
+    name = 'F-35B'; sub = '特別展示'; gaugeText = '―'; info = vehicleInfo('F-35B');
+  } else {
+    var f = FORMATIONS[infoIndex];
+    name = f.name; sub = f.sub;
+    gaugeText = Math.round(f.gauge * 1000) + 'mm';
+    info = vehicleInfo(f.name);
+  }
+  document.getElementById('infoTitle').textContent = name;
+  document.getElementById('infoSub').textContent = sub;
+  var rows = [
+    ['登場', info ? info.year : '―'],
+    ['運行区間', info ? info.route : '―'],
+    ['最高速度', info ? info.speed : '―'],
+    ['軌間', gaugeText],
+    ['展示編成', sub]
+  ];
+  document.getElementById('infoSpecs').innerHTML = rows.map(function(r){
+    return '<dt>' + r[0] + '</dt><dd>' + r[1] + '</dd>';
+  }).join('');
+  var body = info ? info.body : 'この編成の説明はまだ用意されていない。';
+  document.getElementById('infoBody').innerHTML = body.split('\n').map(function(p){
+    return '<p>' + p + '</p>';
+  }).join('');
+  document.getElementById('infoCount').textContent = (infoIndex === -2)
+    ? '特別展示'
+    : (infoIndex + 1) + ' / ' + FORMATIONS.length + ' 編成';
+}
+function openInfo(index){
+  infoIndex = index;
+  infoOpen = true;
+  renderInfo();
+  infoModal.classList.add('open');
+  for (var k in keys) keys[k] = false;
+}
+function closeInfo(){
+  infoOpen = false;
+  if (infoModal) infoModal.classList.remove('open');
+}
+function stepInfo(d){
+  var n = FORMATIONS.length;
+  var cur = (infoIndex === -2) ? (d > 0 ? -1 : 0) : infoIndex;
+  infoIndex = ((cur + d) % n + n) % n;
+  renderInfo();
+}
+infoBtn.addEventListener('click', function(){
+  if (nearF35) openInfo(-2);
+  else if (nearFormation) openInfo(FORMATIONS.indexOf(nearFormation));
+});
+document.getElementById('infoClose').addEventListener('click', closeInfo);
+document.getElementById('infoPrev').addEventListener('click', function(){ stepInfo(-1); });
+document.getElementById('infoNext').addEventListener('click', function(){ stepInfo(1); });
+infoModal.addEventListener('click', function(e){
+  if (e.target === infoModal) closeInfo();
+});
+document.getElementById('flyExitBtn').addEventListener('click', exitFly);
+document.getElementById('flyCamBtn').addEventListener('click', function(){
+  fly.cam = (fly.cam === 'chase') ? 'cockpit' : 'chase';
+  fly.camPos = null;
+});
+document.getElementById('missileBtn').addEventListener('click', fireMissile);
+(function(){
+  function hold(id, set){
+    var el = document.getElementById(id);
+    el.addEventListener('pointerdown', function(e){ e.preventDefault(); set(true); });
+    ['pointerup', 'pointerleave', 'pointercancel'].forEach(function(ev){
+      el.addEventListener(ev, function(){ set(false); });
+    });
+  }
+  hold('gunBtn', function(v){ gunHeld = v; });
+  hold('flyUpBtn', function(v){ touchUp = v; });
+  hold('flyDownBtn', function(v){ touchDown = v; });
+})();
+document.getElementById('respawnBtn').addEventListener('click', respawn);
+document.getElementById('warpCenterBtn').addEventListener('click', function(){ warpTo('center'); });
+document.getElementById('warpStationBtn').addEventListener('click', function(){ warpTo('station'); });
+document.getElementById('warpCityBtn').addEventListener('click', function(){ warpTo('city'); });
+document.getElementById('exitBtn').addEventListener('click', exitDrive);
+document.getElementById('notchUpBtn').addEventListener('click', function(){ changeNotch(1); });
+document.getElementById('notchDownBtn').addEventListener('click', function(){ changeNotch(-1); });
+document.getElementById('pointBtn').addEventListener('click', function(){
+  if (mode === 'drive'){ returnMode = !returnMode; updateDriveHud(true); }
+});
+document.getElementById('fireBtn').addEventListener('click', fireGustav);
+document.getElementById('camBtn').addEventListener('click', function(){
+  driveCam = (driveCam === 'chase') ? 'cab' : 'chase';
+});
+
+window.addEventListener('keydown', function(e){
+  if (infoOpen){
+    if (e.code === 'Escape' || e.code === 'KeyI') closeInfo();
+    else if (e.code === 'ArrowLeft') stepInfo(-1);
+    else if (e.code === 'ArrowRight') stepInfo(1);
+    e.preventDefault();
+    return;
+  }
+  keys[e.code] = true;
+  if (['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space'].indexOf(e.code) >= 0) e.preventDefault();
+  if (!gameStarted){
+    if (e.code === 'Enter' || e.code === 'Space') startGame();
+    return;
+  }
+  if (e.repeat) return;
+  if (mode === 'walk'){
+    if (e.code === 'KeyI'){
+      if (nearF35) openInfo(-2);
+      else if (nearFormation) openInfo(FORMATIONS.indexOf(nearFormation));
+      return;
+    }
+    if (e.code === 'Space'){ startJump(); return; }
+    var em = ['Digit1','Digit2','Digit3','Digit4'].indexOf(e.code);
+    if (em >= 0){ startEmote(em); return; }
+    if (e.code === 'Digit5'){ warpTo('center'); return; }
+    if (e.code === 'Digit6'){ warpTo('station'); return; }
+    if (e.code === 'Digit7'){ warpTo('city'); return; }
+  }
+  if (e.code === 'KeyR'){ respawn(); return; }
+  if (e.code === 'KeyE'){
+    if (mode === 'drive') exitDrive();
+    else if (mode === 'fly') exitFly();
+    else if (nearF35) startFly();
+    else startDrive(nearFormation);
+    return;
+  }
+  if (mode === 'fly'){
+    if (e.code === 'KeyF') fireMissile();
+    else if (e.code === 'KeyC'){
+      fly.cam = (fly.cam === 'chase') ? 'cockpit' : 'chase';
+      fly.camPos = null;
+    }
+  }
+  if (mode === 'drive'){
+    if (e.code === 'KeyW' || e.code === 'ArrowUp') changeNotch(1);
+    else if (e.code === 'KeyS' || e.code === 'ArrowDown') changeNotch(-1);
+    else if (e.code === 'KeyC') driveCam = (driveCam === 'chase') ? 'cab' : 'chase';
+    else if (e.code === 'KeyT'){ returnMode = !returnMode; updateDriveHud(true); }
+    else if (e.code === 'KeyF') fireGustav();
+  }
+});
+window.addEventListener('keyup', function(e){ keys[e.code] = false; });
+
+var camYaw = Math.PI * 0.78, camPitch = 0.32, camDist = 7;
+var dragging = false, lastPX = 0, lastPY = 0;
+renderer.domElement.addEventListener('pointerdown', function(e){
+  dragging = true; lastPX = e.clientX; lastPY = e.clientY;
+  renderer.domElement.setPointerCapture(e.pointerId);
+  if (mode === 'fly'){
+    if (e.button === 0) gunHeld = true;          // 左クリック長押しで機銃
+    else if (e.button === 2) fireMissile();      // 右クリックでミサイル
+  }
+});
+renderer.domElement.addEventListener('contextmenu', function(e){
+  if (mode === 'fly') e.preventDefault();
+});
+renderer.domElement.addEventListener('pointermove', function(e){
+  if (!dragging) return;
+  if (mode === 'fly'){
+    // ドラッグで操縦（左右=旋回、上下=機首上下）。撃ちながら狙える
+    fly.yaw += (e.clientX - lastPX) * 0.0026;
+    fly.pitch = clampNum(fly.pitch - (e.clientY - lastPY) * 0.0022, -0.68, 0.68);
+    fly.roll = clampNum(fly.roll + (e.clientX - lastPX) * 0.004, -0.85, 0.85);
+  } else if (mode === 'drive'){
+    chaseYaw -= (e.clientX - lastPX) * 0.005;
+  } else {
+    camYaw -= (e.clientX - lastPX) * 0.005;
+    camPitch += (e.clientY - lastPY) * 0.005;
+    camPitch = Math.max(-0.15, Math.min(1.25, camPitch));
+  }
+  lastPX = e.clientX; lastPY = e.clientY;
+});
+['pointerup','pointercancel'].forEach(function(ev){
+  renderer.domElement.addEventListener(ev, function(){ dragging = false; gunHeld = false; });
+});
+renderer.domElement.addEventListener('wheel', function(e){
+  e.preventDefault();
+  if (mode === 'fly'){
+    fly.camDist = Math.max(18, Math.min(260, fly.camDist * (e.deltaY > 0 ? 1.1 : 0.9)));
+  } else if (mode === 'drive'){
+    chaseDist = Math.max(14, Math.min(220, chaseDist * (e.deltaY > 0 ? 1.1 : 0.9)));
+  } else {
+    camDist = Math.max(2.2, Math.min(90, camDist * (e.deltaY > 0 ? 1.1 : 0.9)));
+  }
+}, { passive:false });
+
+/* タッチ用バーチャルスティック */
+var stickVec = { x:0, y:0 };
+(function(){
+  var stick = document.getElementById('stick');
+  var knob = document.getElementById('stickKnob');
+  var activeId = null;
+  function update(e){
+    var r = stick.getBoundingClientRect();
+    var dx = e.clientX - (r.left + r.width / 2);
+    var dy = e.clientY - (r.top + r.height / 2);
+    var len = Math.hypot(dx, dy), max = r.width / 2 - 6;
+    if (len > max){ dx *= max / len; dy *= max / len; }
+    knob.style.transform = 'translate(calc(-50% + ' + dx + 'px), calc(-50% + ' + dy + 'px))';
+    stickVec.x = dx / max; stickVec.y = dy / max;
+  }
+  stick.addEventListener('pointerdown', function(e){
+    activeId = e.pointerId; stick.setPointerCapture(e.pointerId); update(e);
+  });
+  stick.addEventListener('pointermove', function(e){ if (e.pointerId === activeId) update(e); });
+  ['pointerup','pointercancel'].forEach(function(ev){
+    stick.addEventListener(ev, function(){
+      activeId = null; stickVec.x = 0; stickVec.y = 0;
+      knob.style.transform = 'translate(-50%,-50%)';
+    });
+  });
+})();
+
+var charYaw = SPAWN.yaw;         // 初期は編成列（-X）を向く
+var walkPhase = 0, moveWeight = 0, dashWeight = 0;
+var charVelX = 0, charVelZ = 0, charSpeed = 0;  // 歩行速度（滑らかに加速・減速）
+var clock = new THREE.Clock();
+var elapsed = 0;
+
+function resolveCollisions(p){
+  for (var i = 0; i < colliders.length; i++){
+    var c = colliders[i];
+    if (c.disabled) continue;
+    if (p.x > c.minX && p.x < c.maxX && p.z > c.minZ && p.z < c.maxZ){
+      var pushL = p.x - c.minX, pushR = c.maxX - p.x;
+      var pushB = p.z - c.minZ, pushF = c.maxZ - p.z;
+      var m = Math.min(pushL, pushR, pushB, pushF);
+      if (m === pushL) p.x = c.minX;
+      else if (m === pushR) p.x = c.maxX;
+      else if (m === pushB) p.z = c.minZ;
+      else p.z = c.maxZ;
+    }
+  }
+  // 館内範囲。南壁の出口（x=17〜27）からは駅ホーム側へ出られる
+  var inHallZ = p.z > HALL.zMin - 1;
+  if (p.z < HALL.zMin + 1 && p.z > HALL.zMin - 2 && !(p.x > 17 && p.x < 27)){
+    p.z = HALL.zMin + 1;
+    inHallZ = true;
+  }
+  if (inHallZ && p.x > HALL.xMin - 2 && p.x < HALL.xMax + 2 && p.z < HALL.zMax + 2){
+    p.x = Math.max(HALL.xMin + 1, Math.min(HALL.xMax - 1, p.x));
+    p.z = Math.min(HALL.zMax - 1, p.z);
+  } else {
+    p.x = Math.max(-660, Math.min(660, p.x));
+    p.z = Math.max(-150, Math.min(500, p.z));
+    // 館の壁を外から抜けない（出口の開口部以外）
+    if (p.z > HALL.zMin - 2 && p.z < HALL.zMax + 2 &&
+        p.x > HALL.xMin - 2 && p.x < HALL.xMax + 2 &&
+        !(p.x > 17 && p.x < 27 && p.z < HALL.zMin + 1)){
+      if (p.z < 0) p.z = HALL.zMin - 2;
+    }
+  }
+}
+
+function updateNearFormation(){
+  nearFormation = null;
+  nearF35 = false;
+  if (mode !== 'walk'){
+    boardBtn.style.display = 'none';
+    infoBtn.style.display = 'none';
+    return;
+  }
+  var p = charGroup.position, best = 4.5;
+  FORMATIONS.forEach(function(f){
+    if (!f.ready || f === activeFormation) return;
+    var dx = Math.max((FRONT_X - f.length) - p.x, 0, p.x - FRONT_X);
+    var dz = Math.max(Math.abs(p.z - f.trackZ) - 1.7, 0);
+    var d = Math.hypot(dx, dz);
+    if (d < best){ best = d; nearFormation = f; }
+  });
+  // F-35B特別展示（屋外広場）に近づいたら乗り込み可能
+  if (f35Ready && Math.hypot(p.x - F35_POS.x, p.z - F35_POS.z) < 13.5) nearF35 = true;
+  if (nearF35){
+    boardBtn.textContent = 'E　F-35B に乗り込む';
+    boardBtn.style.display = 'block';
+    infoBtn.style.display = 'block';
+  } else if (nearFormation){
+    boardBtn.textContent = 'E　' + nearFormation.name + ' に乗り込む';
+    boardBtn.style.display = 'block';
+    infoBtn.style.display = 'block';
+  } else {
+    boardBtn.style.display = 'none';
+    infoBtn.style.display = 'none';
+  }
+}
+
+function updateDrive(dt){
+  var f = activeFormation;
+  if (!f) return;
+  // 周回継続モードでは分岐手前で周回数を伸ばす
+  if (!returnMode && sFront > routeLoopEnd(f) - 120) f.laps++;
+  var a = 0;
+  if (notch > 0) a = notch * 0.65;          // P5で約3.3m/s^2（300km/hまで加速可）
+  else if (notch < 0) a = notch * 0.55;
+  a -= velocity * 0.002;                                   // 走行抵抗
+  if (Math.abs(velocity) > 0.05) a -= Math.sign(velocity) * 0.02;
+  // 勾配抵抗（標高差から）
+  var grade = (routePointAt(f, sFront + 6).y - routePointAt(f, sFront - 6).y) / 12;
+  a -= 9.8 * grade * 0.25;
+  // 経路終端（展示線路へ帰還）手前で自動ブレーキ。
+  // 帰庫側にポイント切替済み（returnMode）のときだけ効かせる。
+  // 周回継続中にも効かせると、終端までの残距離が高速時の制動距離を
+  // 下回る箱庭駅付近で勝手に減速してしまう（2026-12-25 ユーザー要望
+  // 「駅のあたりでスピード自動でおちるのやめてほしい」）
+  var remain = routeTotal(f) - 2 - sFront;
+  if (returnMode && velocity > 0.5 && remain < velocity * velocity / (2 * 1.3) + 8){
+    a = Math.min(a, -1.5);
+  }
+  velocity += a * dt;
+  velocity = Math.max(-8, Math.min((f.maxKmh || 130) / 3.6, velocity));  // 編成ごとの最高速度
+  if (notch === 0 && Math.abs(velocity) < 0.04) velocity = 0;
+  sFront += velocity * dt;
+  var sMin = Math.max(2, f.sStart - 35);
+  var sMax = routeTotal(f) - 2;
+  if (sFront >= sMax){ sFront = sMax; velocity = 0; if (notch > 0) notch = 0; }
+  if (sFront <= sMin){ sFront = sMin; velocity = 0; if (notch < 0) notch = 0; }
+  placeFormationOnRoute(f);
+  // 曲線制限（進行方向前方の最小値も見て表示）
+  var dir = velocity >= 0 ? 1 : -1;
+  limitKmh = Math.min(routeLimitAt(f, sFront), f.maxKmh || 130);  // カーブ制限と最高速度の小さい方
+  for (var d = 10; d <= 80; d += 10){
+    limitKmh = Math.min(limitKmh, routeLimitAt(f, sFront + dir * d) + d * 0.5);
+  }
+  curveOver = Math.abs(velocity) * 3.6 > limitKmh + 5;
+  updateDriveHud(false);
+}
+
+/* ================= 対向車（複線の対向線をランダムに周回） =================
+   展示編成の中からランダムに3編成を選び、別インスタンスとして複製し、
+   対向線(-TRACK_OFF)を逆方向に走らせる。速度は編成ごとにランダムで
+   時々変わる。前の対向車に追いつきそうになったら速度を合わせる。 */
+var opposingTrains = [];
+var opposingReady = false;
+function buildOpposingTrains(){
+  if (opposingReady) return;
+  if (!FORMATIONS.every(function(f){ return f.ready; })) return;
+  opposingReady = true;
+  var pool = FORMATIONS.slice();
+  for (var k = 0; k < 3 && pool.length; k++){
+    var idx = Math.floor(Math.random() * pool.length);
+    var src = pool.splice(idx, 1)[0];
+    var group = new THREE.Group();
+    scene.add(group);
+    var cars = src.carsObj.map(function(c){
+      var holder = c.holder.clone(true);
+      // クローン元は展示状態（位置・後尾車の180度回転を含む）。
+      // 位置と回転をリセットしてから対向線へ配置し、展示時の回転が
+      // 残って向きが二重にかからないようにする
+      holder.position.set(0, 0, 0);
+      holder.rotation.set(0, 0, 0);
+      holder.traverse(function(o){
+        if (o.isMesh){ o.castShadow = true; o.receiveShadow = true; }
+      });
+      group.add(holder);
+      return { holder: holder, flip: c.flip, len: c.len, centerOffset: c.centerOffset };
+    });
+    opposingTrains.push({
+      name: src.name, group: group, cars: cars, length: src.length,
+      // 前端の位置は対向線（外側線）の実弧長 u で持つ（進行方向は -u）。
+      // 中心線弧長 s のままだとカーブで車両間隔が伸びて連結部が開く
+      u: (k / 3) * OFFSET_ARC[-TRACK_OFF].total + Math.random() * 80,
+      s: 0,   // 信号判定用に中心線弧長へ変換した値（updateOpposingで更新）
+      maxSpeed: (src.maxKmh || 130) / 3.6,
+      speed: Math.min(14 + Math.random() * 16, (src.maxKmh || 130) / 3.6),
+      disabledTimer: 0,   // F-35Bの武装が当たると止まって煙を出す（復旧あり）
+      targetSpeed: Math.min(14 + Math.random() * 16, (src.maxKmh || 130) / 3.6),
+      retargetIn: 10 + Math.random() * 25
+    });
+  }
+}
+function placeOpposingTrain(tr){
+  // 自車（placeFormationOnRoute）と同じ台車2点サンプリング方式。
+  // 進行方向は -u なので、前台車は u の小さい側、車両は前端から後方(+u)へ連なる。
+  // 後尾車（flip）は先頭部が後ろを向くのが正しい（電車系2両編成は
+  // 先頭車＋前後逆転した後尾車で、両端に先頭部が出る。機関車編成の
+  // 客車2両目も同様に反転し、貫通扉側が後ろを向く）
+  tr.cars.forEach(function(c){
+    var uC = tr.u + c.centerOffset;
+    var bogie = Math.min(8.8, c.len * 0.34);
+    var pF = coursePointOffArc(-TRACK_OFF, uC - bogie);
+    var pR = coursePointOffArc(-TRACK_OFF, uC + bogie);
+    c.holder.position.set((pF.x + pR.x) / 2,
+                          (pF.y + pR.y) / 2 + RAIL_TOP_Y,
+                          (pF.z + pR.z) / 2);
+    var yaw = Math.atan2(-(pF.z - pR.z), pF.x - pR.x);
+    setCarYaw(c.holder, yaw, c.flip);
+  });
+}
+function updateOpposing(dt){
+  buildOpposingTrains();
+  if (!opposingTrains.length) return;
+  opposingTrains.forEach(function(tr){
+    tr.retargetIn -= dt;
+    if (tr.retargetIn <= 0){
+      tr.targetSpeed = Math.min(12 + Math.random() * 20, tr.maxSpeed || 36);  // 編成の最高速度を超えない
+      tr.retargetIn = 12 + Math.random() * 28;
+    }
+    // 前方（-u方向）の対向車との間隔を保つ
+    var total = OFFSET_ARC[-TRACK_OFF].total;
+    var limit = tr.targetSpeed;
+    if (tr.disabledTimer > 0){ tr.disabledTimer -= dt; limit = 0; }
+    opposingTrains.forEach(function(other){
+      if (other === tr) return;
+      var gap = ((tr.u - (other.u + other.length)) % total + total) % total;
+      // 下限0.25倍があると前車が遅いときに追いついて重なり、gapが
+      // ラップして制限が外れる。gapに比例して0まで落とす
+      if (gap < 200) limit = Math.min(limit, other.speed * Math.max(0, gap / 200));
+    });
+    var dv = limit - tr.speed;
+    tr.speed += Math.max(-2.0 * dt, Math.min(0.5 * dt, dv));   // 減速側は強め（前車への追突防止）
+    tr.u = ((tr.u - tr.speed * dt) % total + total) % total;
+    tr.s = sFromOffsetArc(-TRACK_OFF, tr.u);
+    placeOpposingTrain(tr);
+  });
+  updateSignals();
+}
+
+/* 簡易信号機（自車線脇）。対向車が近くを通ると赤、それ以外は青。
+   既存の信号機モデルとは別に、表示が変わる灯器を自前で置く */
+var signalLights = [];
+(function buildSignals(){
+  [0.06, 0.31, 0.56, 0.81].forEach(function(fr){ var ss = COURSE_LEN * fr;
+    var p = coursePointOff(ss, 5.9), t = courseTangent(ss);
+    var group = new THREE.Group();
+    group.position.set(p.x, p.y, p.z);
+    group.rotation.y = Math.atan2(-t.z, t.x);
+    var pole = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 3.4, 8),
+      mat(0x5a6a76, 0.6, 0.5));
+    pole.position.y = 1.7; pole.castShadow = true;
+    group.add(pole);
+    var head = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.95, 0.22),
+      mat(0x22282e, 0.7));
+    head.position.y = 3.5; head.castShadow = true;
+    group.add(head);
+    var lampMat = new THREE.MeshBasicMaterial({ color: 0x2eff7a });
+    var lamp = new THREE.Mesh(new THREE.CircleGeometry(0.13, 16), lampMat);
+    lamp.position.set(-0.12, 3.5, 0);
+    lamp.rotation.y = -Math.PI / 2;
+    group.add(lamp);
+    scene.add(group);
+    signalLights.push({ s: ss, mat: lampMat });
+  });
+})();
+function updateSignals(){
+  signalLights.forEach(function(sig){
+    var near = opposingTrains.some(function(tr){
+      var d = Math.abs(wrapS(tr.s - sig.s + COURSE_LEN / 2) - COURSE_LEN / 2);
+      return d < 160;
+    });
+    sig.mat.color.setHex(near ? 0xff3b30 : 0x2eff7a);
+  });
+}
+
+function animate(){
+  requestAnimationFrame(animate);
+  var dt = Math.min(clock.getDelta(), 0.05);
+  elapsed += dt;
+
+  if (mode === 'drive') updateDrive(dt);
+  if (mode === 'fly') updateFly(dt);
+  updateWeapons(dt);
+  updateOpposing(dt);
+  updateNearFormation();
+
+  /* 入力ベクトル（カメラ相対） */
+  var ix = 0, iz = 0;
+  if (keys.KeyW || keys.ArrowUp) iz += 1;
+  if (keys.KeyS || keys.ArrowDown) iz -= 1;
+  if (keys.KeyA || keys.ArrowLeft) ix -= 1;
+  if (keys.KeyD || keys.ArrowRight) ix += 1;
+  ix += stickVec.x; iz -= stickVec.y;
+  var inputLen = Math.hypot(ix, iz);
+  var moving = gameStarted && (mode === 'walk') && inputLen > 0.08;
+  if (moving && emoteIdx >= 0 && emoteIdx !== 2) emoteIdx = -1;  // 歩き出したらエモート中断
+  /* ジャンプ・落下物理（歩行中のみ。飛行中のSpace上昇とはモードで切り分け済み）。
+     地面高さは駅ホーム・駅前広場の上では高くなる（groundHeightAt）。
+     ホーム端から歩き出したら落下して地面に着く。 */
+  if (mode === 'walk'){
+    var groundY = groundHeightAt(charGroup.position.x, charGroup.position.z);
+    if (!airborne && groundY < charBaseY - 0.01){
+      airborne = true; jumpV = 0; jumpY = charBaseY - groundY;   // 段差から落下開始
+    }
+    if (airborne){
+      jumpV -= 16 * dt;
+      jumpY += jumpV * dt;
+      if (jumpY <= 0){ jumpY = 0; jumpV = 0; airborne = false; charBaseY = groundY; }
+      charGroup.position.y = groundY + jumpY;
+    } else {
+      charBaseY = groundY;   // 段差を上がる場合はそのまま乗る
+      charGroup.position.y = charBaseY;
+    }
+  }
+  var dash = !!(keys.ShiftLeft || keys.ShiftRight) || Math.hypot(stickVec.x, stickVec.y) > 0.92;  // 斜め入力(inputLen=√2)で誤ダッシュしない
+
+  // カメラ前方（地面投影）と右方向
+  var fwdX = -Math.sin(camYaw), fwdZ = -Math.cos(camYaw);
+  var rightX = -fwdZ, rightZ = fwdX;
+
+  if (moving){
+    var nx = ix / Math.max(1, inputLen), nz = iz / Math.max(1, inputLen);
+    var dirX = fwdX * nz + rightX * nx;
+    var dirZ = fwdZ * nz + rightZ * nx;
+    var dirLen = Math.hypot(dirX, dirZ) || 1;
+    dirX /= dirLen; dirZ /= dirLen;
+    var targetSpeed = dash ? 18.2 : 2.2;   // ダッシュは館が広いので旧5.2の3.5倍
+    // 速度を瞬時に切り替えず、加速・減速を滑らかにする
+    var accel = dash ? 10 : 14;
+    charSpeed += Math.max(-accel * dt, Math.min(accel * dt, targetSpeed - charSpeed));
+    charVelX = dirX * charSpeed; charVelZ = dirZ * charSpeed;
+    charGroup.position.x += charVelX * dt;
+    charGroup.position.z += charVelZ * dt;
+    resolveCollisions(charGroup.position);
+    // 移動方向へ滑らかに向く（VRM正面は+Z）
+    var targetYaw = Math.atan2(dirX, dirZ);
+    var dy = targetYaw - charYaw;
+    while (dy > Math.PI) dy -= Math.PI * 2;
+    while (dy < -Math.PI) dy += Math.PI * 2;
+    charYaw += dy * Math.min(1, dt * 10);
+    // モーション周期は実速度から決める（上限2.3Hz。旧0.19秒周期=5.3Hzは速すぎた）
+    walkPhase += dt * Math.PI * 2 * Math.max(0.75, Math.min(2.3, charSpeed / 2.6));
+  } else if (mode === 'walk' && charSpeed > 0.01){
+    // 入力を離したら滑らかに減速して止まる
+    charSpeed = Math.max(0, charSpeed - 16 * dt);
+    charGroup.position.x += charVelX / Math.max(charSpeed + 16 * dt, 0.01) * charSpeed * dt;
+    charGroup.position.z += charVelZ / Math.max(charSpeed + 16 * dt, 0.01) * charSpeed * dt;
+    resolveCollisions(charGroup.position);
+    walkPhase += dt * Math.PI * 2 * Math.max(0.75, Math.min(2.3, charSpeed / 2.6));
+  }
+  charGroup.rotation.y = charYaw;
+
+  moveWeight += (((moving || charSpeed > 0.4) ? 1 : 0) - moveWeight) * Math.min(1, dt * 8);
+  dashWeight += ((charSpeed > 5 ? 1 : 0) - dashWeight) * Math.min(1, dt * 4);  // 実速度で歩行⇄走行を切り替え
+
+  if (charReady){
+    resetPose();
+    idlePose(elapsed);
+    if (moveWeight > 0.01){
+      walkPose(walkPhase, moveWeight * (1 - dashWeight));
+      if (dashWeight > 0.01) runPose(walkPhase, moveWeight * dashWeight);
+    }
+    if (emoteIdx >= 0){
+      emoteT += dt;
+      if (!emotePose(emoteIdx, emoteT)) emoteIdx = -1;
+    } else if (airborne){
+      jumpPose(jumpV);
+    }
+  }
+
+  /* カメラ */
+  if (mode === 'fly'){
+    var fb = flyBasis();
+    if (fly.cam === 'cockpit'){
+      var eyeP = fly.pos.clone().addScaledVector(fb.f, 4.6).addScaledVector(fb.u, 2.9);
+      camera.position.copy(eyeP);
+      var lookF = eyeP.clone().addScaledVector(fb.f, 120).addScaledVector(fb.u, -2);
+      camera.lookAt(lookF);
+      camera.up.copy(fb.u);
+    } else {
+      camera.up.set(0, 1, 0);
+      var wantF = fly.pos.clone()
+        .addScaledVector(fb.f, -fly.camDist)
+        .addScaledVector(fb.u, fly.camDist * 0.30 + 2);
+      if (wantF.y < 1.2) wantF.y = 1.2;
+      if (!fly.camPos) fly.camPos = wantF.clone();
+      else fly.camPos.lerp(wantF, 1 - Math.exp(-dt * 4.2));
+      camera.position.copy(fly.camPos);
+      var lookC = fly.pos.clone().addScaledVector(fb.f, 26).addScaledVector(fb.u, 1.6);
+      camera.lookAt(lookC);
+    }
+  } else if (mode === 'drive' && activeFormation){
+    camera.up.set(0, 1, 0);
+    var frontP = routePointAt(activeFormation, sFront);
+    var frontT = routePointAt(activeFormation, sFront + 6).sub(frontP);
+    if (driveCam === 'cab'){
+      // 運転台視点。原点は先頭車両の少し前（前端+2m）に置く。
+      // 車両内部に置くとロングノーズ車等で車体の内側が見えるため。
+      var cabP = routePointAt(activeFormation, sFront + 2.0);
+      var lookP = routePointAt(activeFormation, sFront + 45);
+      camera.position.set(cabP.x, cabP.y + 2.75, cabP.z);
+      camera.lookAt(lookP.x, lookP.y + 2.0, lookP.z);
+    } else {
+      /* 追跡視点：編成の真後ろ・中央からではなく、コース外側から
+         斜めに追いかける（2026-12-25実機報告）。本線は反時計回りで
+         内側が接線の左、自車は内側線・対向車は外側線なので、外側に
+         カメラを置くと編成全体と対向車とのすれ違いが両方見える。
+         ドラッグで回り込み（chaseYaw）、ホイールで距離（chaseDist）。 */
+      var midP = routePointAt(activeFormation, sFront - activeFormation.length * 0.35);
+      var tLen = Math.hypot(frontT.x, frontT.z) || 1;
+      var tx = frontT.x / tLen, tz = frontT.z / tLen;
+      // 外側法線（接線の右）。後方成分と合わせて外側斜め後方に置く
+      var ox = tz, oz = -tx;
+      var back = chaseDist * 0.58, side = chaseDist * 0.78;
+      var wx = -tx * back + ox * side;
+      var wz = -tz * back + oz * side;
+      // ドラッグ回り込み（既定位置を中心にY軸回転）
+      var cy = Math.cos(chaseYaw), sy = Math.sin(chaseYaw);
+      var rx = wx * cy + wz * sy, rz = -wx * sy + wz * cy;
+      var want = new THREE.Vector3(midP.x + rx,
+                                   midP.y + 3.5 + chaseDist * 0.30,
+                                   midP.z + rz);
+      // カーブでカメラが振られないよう位置を平滑化
+      if (!chaseCamPos) chaseCamPos = want.clone();
+      else chaseCamPos.lerp(want, 1 - Math.exp(-dt * 3.5));
+      camera.position.copy(chaseCamPos);
+      // 注視点は編成やや前方（進行方向と対向線が画角に入る）
+      camera.lookAt(midP.x + tx * 9, midP.y + 2, midP.z + tz * 9);
+    }
+  } else if (!gameStarted){
+    /* タイトルページ背景：機関庫内をゆっくり横へ流れるカメラ。
+       人気編成の並びが見える東側から編成列を眺める */
+    camera.up.set(0, 1, 0);
+    var tpA = Math.sin(elapsed * 0.07) * 0.62;
+    camera.position.set(30 - Math.abs(tpA) * 6,
+                        9.5 + Math.sin(elapsed * 0.11) * 1.6,
+                        24.5 + Math.sin(tpA) * 58);
+    camera.lookAt(-28, 2.2, 24.5 + Math.sin(tpA) * 10);
+  } else {
+    camera.up.set(0, 1, 0);
+    // キャラクター追従オービット
+    var target = new THREE.Vector3(
+      charGroup.position.x, charGroup.position.y + 1.35, charGroup.position.z);
+    camera.position.set(
+      target.x + Math.sin(camYaw) * Math.cos(camPitch) * camDist,
+      target.y + Math.sin(camPitch) * camDist,
+      target.z + Math.cos(camYaw) * Math.cos(camPitch) * camDist
+    );
+    if (camera.position.y < 0.4) camera.position.y = 0.4;
+    camera.lookAt(target);
+  }
+
+  // 影カメラを注視点へ追従（館内もコース上も影が出るように）
+  var focus = (mode === 'fly') ? fly.pos
+    : (mode === 'drive' && activeFormation)
+    ? routePointAt(activeFormation, sFront - activeFormation.length * 0.3)
+    : charGroup.position;
+  sun.position.set(focus.x + 40, focus.y + 60, focus.z + 30);
+  sun.target.position.set(focus.x, focus.y, focus.z);
+
+  renderer.render(scene, camera);
+}
+animate();
+})();
+</script>
 </body>
 </html>
